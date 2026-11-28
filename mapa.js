@@ -105,10 +105,25 @@ function mapaArmar() {
         <p class="nota">Las propiedades salen de Configuración › Propiedades. Para ubicar una, pega su enlace de Google Maps (en Google Maps: <em>Compartir › Copiar vínculo</em>).</p>
       </aside>
     </div>`;
-  mapa.mapa = L.map("mapaLienzo", { zoomControl: true }).setView(CENTRO_LA_FORTUNA, 13);
-  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19, attribution: "© OpenStreetMap"
-  }).addTo(mapa.mapa);
+  mapa.mapa = L.map("mapaLienzo", { zoomControl: true, maxZoom: 20 }).setView(CENTRO_LA_FORTUNA, 13);
+  // Dos vistas: Satélite (foto aérea reciente de Esri, con calles y nombres encima)
+  // y Mapa (calles actualizadas de OpenStreetMap, estilo CARTO). Se recuerda la última elegida.
+  const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services";
+  const capas = {
+    "Satélite": L.layerGroup([
+      L.tileLayer(`${ESRI}/World_Imagery/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, maxZoom: 20, attribution: "Imágenes © Esri, Maxar, Earthstar Geographics" }),
+      L.tileLayer(`${ESRI}/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, maxZoom: 20, opacity: 0.8 }),
+      L.tileLayer(`${ESRI}/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 19, maxZoom: 20 }),
+    ]),
+    "Mapa": L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+      subdomains: "abcd", maxNativeZoom: 20, maxZoom: 20, attribution: "© OpenStreetMap · © CARTO"
+    }),
+  };
+  let vista = "Satélite";
+  try { if (capas[localStorage.getItem("thotMapaVista")]) vista = localStorage.getItem("thotMapaVista"); } catch { /* sin almacenamiento */ }
+  capas[vista].addTo(mapa.mapa);
+  L.control.layers(capas, null, { position: "topright", collapsed: false }).addTo(mapa.mapa);
+  mapa.mapa.on("baselayerchange", (e) => { try { localStorage.setItem("thotMapaVista", e.name); } catch { /* sin almacenamiento */ } });
   mapa.mapa.on("moveend", () => mapaAcomodarEtiquetas());
   mapa.mapa.on("resize", () => mapaAcomodarEtiquetas());
   mapa.mapa.on("click", (e) => { if (mapa.marcando) mapaGuardarPunto(mapa.marcando, e.latlng.lat, e.latlng.lng); });
