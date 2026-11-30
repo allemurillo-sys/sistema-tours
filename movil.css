@@ -213,6 +213,20 @@
   .mv-dias button[aria-selected="true"] { background: var(--pizarra); border-color: var(--pizarra); color: #fff; }
   .mv-dias button[aria-selected="true"] span { color: #fff; }
 
+  .mv-semanas { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(130px, 1fr); gap: 6px; overflow-x: auto; margin: 0 0 6px; scrollbar-width: none; }
+  .mv-semanas::-webkit-scrollbar { display: none; }
+  .mv-semanas button {
+    font: inherit; cursor: pointer; min-height: 46px; border-radius: 10px; padding: 4px 8px;
+    border: 1px solid var(--linea); background: var(--blanco); color: var(--pizarra);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  }
+  .mv-semanas button b { font-size: .86rem; }
+  .mv-semanas button span { font-size: .72rem; white-space: nowrap; }
+  .mv-semanas button i { width: 6px; height: 6px; border-radius: 50%; background: #C0392B; margin-top: 2px; }
+  .mv-semanas button i[hidden] { display: none; }
+  .mv-semanas button[aria-selected="true"] { background: var(--pizarra); border-color: var(--pizarra); color: #fff; }
+  .stf-tabla.mv-un-dia tr.stf-semanas { display: none; }
+  .stf-tabla.mv-un-dia .sem-ini { border-left: 0 !important; }
   .stf-tabla.mv-un-dia { min-width: 0; }
   .stf-tabla.mv-un-dia .mv-col-oculta { display: none; }
   .stf-tabla.mv-un-dia .stf-nombre { min-width: 0; width: 52%; padding-left: 10px; position: static; }

@@ -257,12 +257,15 @@
   const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "set", "oct", "nov", "dic"];
 
   function horarioPorDia(t) {
-    const cab = t.tHead && t.tHead.rows[0];
+    const head = t.tHead;
+    if (!head) return;
+    // La fila de días (si hay banda de semanas, la fila de días ya no es la primera)
+    const cab = head.querySelector("tr.stf-dias") || head.rows[0];
     if (!cab) return;
     const dias = [...cab.cells].slice(1, -1); // sin "Colaborador" ni "Total"
     if (!dias.length) return;
     const claves = dias.map((th) => textoCelda(th));
-    const ingresos = t.tHead.querySelector(".stf-ingresos");
+    const ingresos = head.querySelector(".stf-ingresos");
     const conIngreso = dias.map((_, i) => {
       const c = ingresos && ingresos.cells[i + 1];
       if (!c) return false;
@@ -270,16 +273,26 @@
       return Number(inp ? inp.value : textoCelda(c)) > 0;
     });
 
-    if (!claves.includes(diaElegido)) {
+    // Semanas: cada una empieza en el primer día o en un día marcado "sem-ini"
+    const filaSem = head.querySelector("tr.stf-semanas");
+    const grupos = [];
+    dias.forEach((th, i) => { if (!i || th.classList.contains("sem-ini")) grupos.push([]); grupos[grupos.length - 1].push(i); });
+    const nombresSem = filaSem ? [...filaSem.cells].slice(1, -1).map((c) => textoCelda(c)) : [];
+
+    const indiceHoy = () => {
       const hoy = new Date();
       const hoyTxt = hoy.getDate() + " " + MESES[hoy.getMonth()];
-      const i = dias.findIndex((th) => {
+      return dias.findIndex((th) => {
         const s = (th.querySelector("small")?.textContent || "").toLowerCase().replace(/\./g, "");
         return s.startsWith(hoyTxt) || s === hoyTxt;
       });
+    };
+    if (!claves.includes(diaElegido)) {
+      const i = indiceHoy();
       diaElegido = claves[i >= 0 ? i : 0];
     }
     const k = claves.indexOf(diaElegido);
+    const g = Math.max(0, grupos.findIndex((gr) => gr.includes(k)));
 
     const caja = t.closest(".stf-tabla-caja") || t;
     let tira = caja.previousElementSibling;
@@ -297,7 +310,46 @@
         if (tabla) horarioPorDia(tabla);
       });
     }
-    tira.innerHTML = dias.map((th, i) => {
+
+    // Selector de semanas (solo si el horario abarca más de una)
+    let semTira = tira.previousElementSibling;
+    if (!semTira || !semTira.classList.contains("mv-semanas")) semTira = null;
+    if (grupos.length > 1) {
+      if (!semTira) {
+        semTira = document.createElement("div");
+        semTira.className = "mv-semanas";
+        semTira.setAttribute("role", "tablist");
+        semTira.setAttribute("aria-label", "Semanas del horario");
+        tira.parentNode.insertBefore(semTira, tira);
+        semTira.addEventListener("click", (e) => {
+          const b = e.target.closest("button[data-sem]");
+          if (!b) return;
+          const tabla = tira.nextElementSibling && tira.nextElementSibling.querySelector("table.stf-tabla");
+          if (!tabla) return;
+          const filaD = tabla.tHead.querySelector("tr.stf-dias") || tabla.tHead.rows[0];
+          const ds = [...filaD.cells].slice(1, -1);
+          const gs = [];
+          ds.forEach((th, i) => { if (!i || th.classList.contains("sem-ini")) gs.push([]); gs[gs.length - 1].push(i); });
+          const grupo = gs[Number(b.dataset.sem)] || gs[0];
+          const hoyI = indiceHoy();
+          const elegido = grupo.includes(hoyI) ? hoyI : grupo[0];
+          diaElegido = textoCelda(ds[elegido]);
+          horarioPorDia(tabla);
+        });
+      }
+      semTira.innerHTML = grupos.map((gr, j) => {
+        const nombre = nombresSem[j] || "Semana " + (j + 1);
+        const partes = nombre.split("·").map((x) => x.trim());
+        const ing = gr.some((i) => conIngreso[i]);
+        return `<button type="button" role="tab" data-sem="${j}" aria-selected="${j === g}" aria-label="${nombre.replace(/"/g, "&quot;")}${ing ? ", con ingresos" : ""}">` +
+          `<b>${partes[0]}</b>${partes[1] ? `<span>${partes[1]}</span>` : ""}<i${ing ? "" : " hidden"}></i></button>`;
+      }).join("");
+    } else if (semTira) semTira.remove();
+
+    // Días: solo los de la semana elegida
+    const visibles = grupos[g] || dias.map((_, i) => i);
+    tira.innerHTML = visibles.map((i) => {
+      const th = dias[i];
       const small = th.querySelector("small");
       const fecha = small ? small.textContent.trim() : "";
       const dia = textoCelda(th).replace(fecha, "").trim();
@@ -306,8 +358,9 @@
         `<span>${dia}</span><b>${num}</b><i${conIngreso[i] ? "" : " hidden"}></i></button>`;
     }).join("");
 
-    // Muestra solo la columna del día elegido (más el nombre)
+    // Muestra solo la columna del día elegido (más el nombre); la banda de semanas se oculta
     [...t.rows].forEach((fila) => {
+      if (fila === filaSem) return;
       const celdas = [...fila.cells];
       if (celdas.length === 1) return;
       celdas.forEach((c, i) => c.classList.toggle("mv-col-oculta", i !== 0 && i !== k + 1));
@@ -371,7 +424,7 @@
       pestanasReservas();
       document.querySelectorAll("table.stf-tabla").forEach((t) => {
         // Alto de la fila de días, para que "Ingresos previstos" quede fija justo debajo
-        const fila1 = t.tHead && t.tHead.rows[0];
+        const fila1 = t.tHead && (t.tHead.querySelector("tr.stf-dias") || t.tHead.rows[0]);
         if (fila1 && fila1.offsetHeight) t.style.setProperty("--stf-cab", fila1.offsetHeight + "px");
         if (!t.classList.contains("mv-un-dia") || !(t.closest(".stf-tabla-caja") || t).previousElementSibling?.classList.contains("mv-dias")) horarioPorDia(t);
       });
