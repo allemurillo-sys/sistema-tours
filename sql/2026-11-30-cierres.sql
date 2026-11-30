@@ -202,3 +202,12 @@ grant select on public.cie_bitacora to authenticated;
 grant usage on sequence public.cie_consecutivo to authenticated;
 revoke all on function public.cie_cerrar(bigint, uuid), public.cie_reabrir(bigint, text) from anon, public;
 grant execute on function public.cie_cerrar(bigint, uuid), public.cie_reabrir(bigint, text) to authenticated;
+
+-- =====================================================================
+-- Cambio (30 nov 2026): el vendedor es un USUARIO de Operaciones o Administración
+-- (migración cierres_vendedor_usuario). persona_id queda obsoleto.
+-- =====================================================================
+alter table public.cie_cierres add column if not exists vendedor_id uuid references auth.users(id);
+-- (los cierres existentes se pasaron de persona_id a vendedor_id con staff_personas.perfil_id)
+-- cie_cerrar exige vendedor_id y cie_tg_cabecera_log registra el cambio de vendedor con perfiles.nombre
+comment on column public.cie_cierres.persona_id is 'Obsoleto: el vendedor ahora es vendedor_id (usuario de Operaciones o Administración).';
