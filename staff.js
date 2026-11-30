@@ -49,7 +49,8 @@ const stfPuedeCrear = () => stfGestiona() || ["ama_llaves", "supervisora"].inclu
 const stfDepsCreables = () => stfGestiona() ? [...DEP_HORARIO] : stfPuedeCrear() ? ["Ama de llaves"] : [];
 const stfPestanaPermitida = (p) =>
   p === "horarios" || (p === "perfiles" && stfVePerfiles()) || (p === "planilla" && stfEsAdmin()) ||
-  (p === "comisiones" && typeof comVe === "function" && comVe());
+  (p === "comisiones" && typeof comVe === "function" && comVe()) ||
+  (p === "cierres" && typeof cieVe === "function" && cieVe());
 
 // ---------- Utilidades compartidas con planilla.js ----------
 function colones(n, decimales = 0) {
@@ -173,6 +174,7 @@ document.querySelectorAll(".pestana[data-staff]").forEach((b) => b.addEventListe
   stf.pestana = b.dataset.staff;
   stf.horario = null; stf.nuevo = null;
   if (typeof com !== "undefined") { com.actual = null; com.filtroVend = ""; }
+  if (typeof cie !== "undefined") cie.actual = null;
   stfAbrir(false);
 }));
 
@@ -195,6 +197,7 @@ async function stfAbrir(recargar = false) {
   });
   if (stf.pestana === "planilla") return plaAbrir(recargar);
   if (stf.pestana === "comisiones") return comAbrir(recargar);
+  if (stf.pestana === "cierres") return cieAbrir(recargar);
   if (recargar || !stf.cargado) {
     $("staffContenido").innerHTML = `<p class="nota">Cargando…</p>`;
     try { await stfCargar(); } catch (error) {

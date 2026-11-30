@@ -406,3 +406,59 @@ body.solo-horario #grupoReservas { display: none !important; }
 .stf-imp-tabla tr.stf-semanas th { border: 0; padding: 0 2px 3px; }
 .stf-imp-tabla tr.stf-semanas th.sem-ini { border-left: 3px solid #23343D; }
 .stf-imp-tabla .stf-semanas span { font-size: 7.5pt; padding: 2px 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+/* ---------- Cierres de ventas ---------- */
+.stf-modal.angosto { width: min(640px, 100%); }
+.cie-subnav { margin-bottom: 14px; }
+.cie-filtros label { display: flex; flex-direction: column; gap: 2px; font-size: .82rem; color: var(--gris); }
+.cie-filtros .cie-buscar { flex: 1 1 240px; }
+.cie-filtros .cie-buscar input { width: 100%; }
+.cie-rep-tit { margin: 0 0 12px; }
+.cie-aviso { background: #FBF1D6; color: #6E4F05; border-radius: 10px; padding: 9px 12px; margin: 0 0 14px; font-size: .92rem; }
+.cie-aviso ul { margin: 4px 0 0; padding-left: 18px; }
+.cie-aviso .enlace { color: inherit; text-decoration: underline; }
+.cie-cab .cie-recibido { display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; }
+.cie-cab .cie-recibido span { font-size: .88rem; color: var(--gris); }
+.cie-cab .cie-recibido small { color: var(--gris); }
+.cie-cab input:disabled, .cie-cab select:disabled { background: #F4F7F6; color: var(--pizarra); opacity: 1; }
+.pla-tabla td .stf-chip { white-space: nowrap; }
+.pla-tabla td.num small, .pla-kpis small { display: block; }
+.cie-lineas.editable td { padding: 4px 4px; }
+.cie-lineas.editable input, .cie-lineas.editable select { width: 100%; min-width: 0; padding: 6px 7px; font: inherit; font-size: .9rem; }
+.cie-lineas.editable td:nth-child(1) { min-width: 90px; }
+.cie-lineas.editable td:nth-child(2) { min-width: 190px; }
+.cie-lineas.editable td:nth-child(3) { min-width: 140px; }
+.cie-lineas.editable td:nth-child(4) { min-width: 135px; }
+.cie-lineas.editable td:nth-child(5) { min-width: 115px; }
+.cie-lineas.editable td:nth-child(6), .cie-lineas.editable td:nth-child(7) { min-width: 100px; }
+.cie-lineas.editable td.num input { text-align: right; }
+.cie-bitacora { list-style: none; margin: 0; padding: 0; }
+.cie-bitacora li { padding: 7px 0; border-bottom: 1px solid var(--linea); font-size: .9rem; }
+.cie-bitacora li:last-child { border-bottom: 0; }
+.cie-bitacora li p { margin: 3px 0 0; color: var(--gris); }
+.cie-bitacora li.cie-reabierto p { color: var(--alerta); }
+.cie-motivo { display: flex; flex-direction: column; gap: 4px; }
+.cie-motivo textarea { width: 100%; font: inherit; padding: 8px; }
+.cie-moneda { margin: 12px 0 6px; font-size: .95rem; color: var(--gris); }
+.cie-moneda:first-of-type { margin-top: 4px; }
+.cie-leyenda { font-size: .85rem; color: var(--gris); margin: 0 0 4px; }
+.cie-leyenda span { display: inline-block; width: 11px; height: 11px; border-radius: 2px; vertical-align: -1px; margin: 0 3px 0 8px; }
+.cie-leyenda span:first-child { margin-left: 0; }
+.cie-leyenda .ef, .cie-barras .ef { background: var(--verde); }
+.cie-leyenda .tj, .cie-barras .tj { background: #3B7BC4; }
+.cie-barra { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.cie-sem { width: 78px; flex: none; font-size: .85rem; color: var(--gris); }
+.cie-barras { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.cie-barras i { display: block; height: 11px; border-radius: 3px; min-width: 2px; }
+.cie-montos { width: 120px; flex: none; text-align: right; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.cie-montos small { display: block; color: #2E63A0; }
+.cie-imp h2 { font-size: 11pt; margin: 12px 0 2px; }
+.cie-imp tfoot th { border-top: 1px solid #23343D; font-size: 9pt; }
+@media (max-width: 640px) {
+  .cie-montos { width: 96px; }
+  .cie-sem { width: 64px; }
+}
+.cie-mesnav { display: flex; gap: 6px; align-items: center; flex: none; }
+.cie-mesnav input { width: auto; }
+.cie-filtros label select, .cie-filtros label input[type="month"] { width: auto; }
+.pla-tabla td .stf-chip { vertical-align: middle; }
