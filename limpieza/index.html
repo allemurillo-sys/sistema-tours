@@ -3421,9 +3421,9 @@ function oFilaHTML(p){
       ${claves.map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${esc(mapa[x])}</option>`).join('')}</select>`;
   const chip = (mapa, v) => `<span class="o-chip o-v-${esc(v || '')}">${v ? esc(mapa[v] || v) : '—'}</span>`;
   const tarea = oTarea(f);
-  const tit = c !== 'noches' ? '' : f.entrada === 'ENTRA' ? 'Noches de la estadía: el sistema llena solo los días siguientes'
+  const tit = c => c !== 'noches' ? '' : f.entrada === 'ENTRA' ? 'Noches de la estadía: el sistema llena solo los días siguientes'
     : f.estado === 'OCUPADA' ? 'Para extender: noches que faltan contando desde este día' : '';
-  const num = (c, v, max) => ed ? `<input class="o-num" type="number" min="0" max="${max}" inputmode="numeric" data-c="${c}" value="${v ?? ''}" aria-label="${c} de ${esc(p.nombre)}"${c === 'noches' && tit ? ` title="${esc(tit)}"` : ''}>`
+  const num = (c, v, max) => ed ? `<input class="o-num" type="number" min="0" max="${max}" inputmode="numeric" data-c="${c}" value="${v ?? ''}" aria-label="${c} de ${esc(p.nombre)}"${tit(c) ? ` title="${esc(tit(c))}"` : ''}>`
     : `<span class="o-chip" style="min-width:0">${v ?? '—'}</span>`;
 
   let quien = '';
