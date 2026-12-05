@@ -337,6 +337,9 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .o-tarea.t-morado{color:var(--padmin)} .o-tarea.t-azul{color:var(--ops)} .o-tarea.t-gris{color:var(--muted);font-weight:600}
 .o-tarea.t-verde{color:var(--listo)}
 .o-nota{font-size:12.5px;color:#7a5a1e;margin-top:2px;font-weight:500;white-space:normal}
+.o-est{font-size:12px;color:var(--muted);margin-top:2px;font-weight:600;white-space:normal}
+.o-est b{color:var(--ops)} .o-est .o-auto{display:inline-block;font-size:11px;font-weight:700;color:#2f6b4f;background:#e3f3ea;border-radius:6px;padding:0 6px;margin-right:4px}
+.o-est-aviso{font-size:12px;color:var(--alta);margin-top:3px;font-weight:600;white-space:normal}
 .o-lbl{display:none}
 .o-chip{display:inline-block;font-size:12px;font-weight:700;padding:4px 10px;border-radius:8px;background:#f0eeea;color:var(--muted);min-width:70px;text-align:center}
 .o-sel{width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:8px;font-weight:700;font-size:13px;background:#fff;cursor:pointer}
@@ -3245,7 +3248,26 @@ const oTitulo = () => 'Reporte de Limpieza ' + oFechaCorta(O.fecha);
 const oHora = iso => new Date(iso).toLocaleTimeString('es-CR', { timeZone:TZ, hour:'numeric', minute:'2-digit' });
 const oProps = () => S.propiedades.filter(p => p.activa && p.en_ocupacion !== false)
   .sort((a, b) => (a.orden ?? 1e6) - (b.orden ?? 1e6) || a.nombre.localeCompare(b.nombre, 'es'));
-const oFila = pid => O.filas.get(pid) || { estado:null, entrada:null, noches:null, pax:null, nota:null, limpieza:null };
+const oFila = pid => O.filas.get(pid) || { estado:null, entrada:null, noches:null, pax:null, nota:null, limpieza:null, auto:false,
+  estadia_ingreso:null, estadia_salida:null, aviso_estadia:null };
+// Estadía automática: al marcar "Queda: Entra" con N noches, el sistema llena los días siguientes
+// (Ocupada hasta la última noche y "Sale" el día de salida). Lo automático se puede cambiar como siempre.
+const oDias = (desde, hasta) => Math.round((new Date(hasta + 'T12:00:00Z') - new Date(desde + 'T12:00:00Z')) / 864e5);
+function oEstadiaHTML(f){
+  const auto = f.auto ? '<span class="o-auto" title="Lo llenó el sistema según el ingreso; se puede cambiar">🔁 Automático</span>' : '';
+  let t = '';
+  if (f.entrada === 'ENTRA' && f.noches >= 1)
+    t = `Ingreso de ${f.noches} ${f.noches === 1 ? 'noche' : 'noches'} · sale el <b>${esc(oFechaTxt(oSumar(O.fecha, f.noches), true))}</b>`;
+  else if (f.estado === 'OCUPADA' && f.estadia_salida) {
+    const tot = f.estadia_ingreso ? oDias(f.estadia_ingreso, f.estadia_salida) : null;
+    t = (tot ? `Noche ${oDias(f.estadia_ingreso, O.fecha) + 1} de ${tot} · ` : '') + `sale el <b>${esc(oFechaTxt(f.estadia_salida, true))}</b>`
+      + (f.entrada === 'OCUPADA' && f.noches >= 1 ? ` (extendida aquí: ${f.noches} ${f.noches === 1 ? 'noche' : 'noches'} más)` : '');
+  }
+  else if (f.estado === 'SALE' && f.auto)
+    t = `Sale hoy${f.estadia_ingreso ? ` (ingresó el ${esc(oFechaTxt(f.estadia_ingreso, true))})` : ''}${!f.entrada ? ' · indique cómo queda' : ''}`;
+  return (t || auto ? `<div class="o-est">${auto}${t}</div>` : '')
+    + (f.aviso_estadia ? `<div class="o-est-aviso">⚠️ ${esc(f.aviso_estadia)}</div>` : '');
+}
 const O_INICIO_LIMPIEZA = '08:00';   // el estado de limpieza se marca solo el día del reporte, de 8:00 a. m. al cierre
 const oHorarioLimpieza = () => O.fecha === oHoy() && oHoraCR() >= O_INICIO_LIMPIEZA && !oCerrado();
 // Propiedades del reporte a las que Operaciones aún no les pone "Amanece" y "Queda"
@@ -3399,7 +3421,9 @@ function oFilaHTML(p){
       ${claves.map(x => `<option value="${x}" ${x === v ? 'selected' : ''}>${esc(mapa[x])}</option>`).join('')}</select>`;
   const chip = (mapa, v) => `<span class="o-chip o-v-${esc(v || '')}">${v ? esc(mapa[v] || v) : '—'}</span>`;
   const tarea = oTarea(f);
-  const num = (c, v, max) => ed ? `<input class="o-num" type="number" min="0" max="${max}" inputmode="numeric" data-c="${c}" value="${v ?? ''}" aria-label="${c} de ${esc(p.nombre)}">`
+  const tit = c !== 'noches' ? '' : f.entrada === 'ENTRA' ? 'Noches de la estadía: el sistema llena solo los días siguientes'
+    : f.estado === 'OCUPADA' ? 'Para extender: noches que faltan contando desde este día' : '';
+  const num = (c, v, max) => ed ? `<input class="o-num" type="number" min="0" max="${max}" inputmode="numeric" data-c="${c}" value="${v ?? ''}" aria-label="${c} de ${esc(p.nombre)}"${c === 'noches' && tit ? ` title="${esc(tit)}"` : ''}>`
     : `<span class="o-chip" style="min-width:0">${v ?? '—'}</span>`;
 
   let quien = '';
@@ -3414,6 +3438,7 @@ function oFilaHTML(p){
   return `<div class="o-row ${oIngresoPend(f) ? 'o-pend' : ''}" data-pid="${p.id}">
     <div class="o-nom"><div style="min-width:0"><span>${esc(p.nombre)}</span>
       <div class="o-tarea t-${tarea.c}">${tarea.ic} ${esc(tarea.txt)}</div>
+      ${oEstadiaHTML(f)}
       ${f.nota ? `<div class="o-nota">📝 ${esc(f.nota)}</div>` : ''}</div>
       ${ed ? `<button type="button" class="o-ren" data-onota title="Nota de recepción" aria-label="Nota de recepción">📝</button>` : ''}
       ${tengo('propiedades_editar') ? `<button type="button" class="o-ren" data-oren title="Editar propiedad" aria-label="Editar propiedad">✏️</button>` : ''}
@@ -3480,7 +3505,13 @@ function oGuardarFila(pid, cambios){
       return false;
     }
     // La base de datos devuelve la fila como quedó: se usa como dato real (solo si no hay otro cambio pendiente de esa fila)
-    if (data && O.colas.get(pid) === tarea) O.filas.set(pid, { ...oFila(pid), ...data });
+    if (data && O.colas.get(pid) === tarea) {
+      O.filas.set(pid, { ...oFila(pid), ...data });
+      // Si cambió la estadía (entrada o noches), se muestra hasta cuándo quedó ocupada
+      if (('noches' in env || 'entrada' in env || 'estado' in env) && data.noches >= 1 && (data.entrada === 'ENTRA' || data.entrada === 'OCUPADA'))
+        aviso(`${nombreProp(pid)}: sale el ${oFechaTxt(oSumar(fecha, data.noches), true)} · los días siguientes se llenaron solos`);
+      if ('noches' in env || 'entrada' in env || 'estado' in env) oRepintarFila(pid);
+    }
     pintarStatsOcup();
     return true;
   }, err => {
@@ -3570,8 +3601,7 @@ function oFormNota(pid){
 /* ---------- Copiar del día anterior ---------- */
 async function oCopiar(){
   const desde = oSumar(O.fecha, -1);
-  const msg = `¿Armar el ${oFechaTxt(O.fecha)} desde el ${oFechaTxt(desde)}?\n\nLo que ese día "Queda" pasa a "Amanece":\n· Entra u Ocupada → amanece Ocupada (sigue ocupada, con sus noches y pax)\n· Libre → amanece Libre\n· Bloqueada → amanece Libre y sigue Bloqueada\n\nDespués solo cambie las que salen (Sale) y las que entran (Entra).`
-    + (O.filas.size ? '\nLo que ya está lleno en este día se reemplaza.' : '') + '\nEl estado de limpieza no cambia.';
+  const msg = `¿Armar el ${oFechaTxt(O.fecha)} desde el ${oFechaTxt(desde)}?\n\nLo que ese día "Queda" pasa a "Amanece":\n· Entra u Ocupada → amanece Ocupada\n· Libre → amanece Libre\n· Bloqueada → amanece Libre y sigue Bloqueada\n\nLo que este día ya tiene lleno (incluidas las estadías automáticas con sus salidas) no se toca.\nEl estado de limpieza no cambia.`;
   if (!confirm(msg)) return;
   const { data, error } = await sb.rpc('ocupacion_copiar', { p_desde:desde, p_hasta:O.fecha });
   if (error) return aviso(errMsg(error), true);
@@ -3605,7 +3635,7 @@ async function oHistorial(){
   const { data, error } = await sb.from('ocupacion_historial').select('*').eq('fecha', O.fecha).order('creado_en', { ascending:false }).limit(300);
   if (!$('#oh')) return;
   if (error) return $('#oh').innerHTML = `<div class="err">${esc(errMsg(error))}</div>`;
-  const ic = { tablero:'🗂️', limpieza:'🧹', copia:'⧉', creado:'🆕', archivo:'🔒', aviso:'📣', alerta:'⚠️', terminado:'📋' };
+  const ic = { tablero:'🗂️', limpieza:'🧹', copia:'⧉', creado:'🆕', archivo:'🔒', aviso:'📣', alerta:'⚠️', terminado:'📋', auto:'🔁' };
   $('#oh').innerHTML = (data || []).length ? `<ul class="timeline">${data.map(h => `<li>
       <div class="when">${fecha(h.creado_en)} · ${esc(quienRol(h.usuario_id))}</div>
       ${h.propiedad_nombre ? `<div class="what">${esc(h.propiedad_nombre)}</div>` : ''}
