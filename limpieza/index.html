@@ -310,12 +310,12 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .o-nav .inp{width:auto;padding:8px 10px}
 .o-dia{font-size:14px;color:var(--muted);font-weight:600;margin:-8px 0 12px;text-transform:capitalize}
 .o-dia b{color:var(--ink)}
-.o-stats{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:8px}
-.o-stats.limp{grid-template-columns:repeat(5,1fr);margin-bottom:14px}
-.o-stat{background:var(--panel);border-radius:12px;padding:9px 12px;box-shadow:var(--shadow);border-left:4px solid var(--c);text-align:left;border-top:0;border-right:0;border-bottom:0;cursor:pointer;font:inherit}
+.o-stats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.o-stats.limp{margin-bottom:12px}
+.o-stat{background:var(--panel);border-radius:9px;padding:5px 11px;box-shadow:var(--shadow);border-left:3px solid var(--c);text-align:left;border-top:0;border-right:0;border-bottom:0;cursor:pointer;font:inherit;display:inline-flex;align-items:baseline;gap:6px}
 .o-stat.on{outline:2px solid var(--c);outline-offset:-2px}
-.o-stat b{display:block;font-size:21px;line-height:1.1}
-.o-stat span{font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+.o-stat b{font-size:16px;line-height:1.2}
+.o-stat span{font-size:11px;white-space:nowrap;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.03em}
 .o-tabla{background:var(--panel);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
 .o-row{display:grid;grid-template-columns:minmax(120px,1.3fr) 128px 128px 64px 64px minmax(300px,2.4fr);gap:8px;align-items:center;padding:9px 14px;border-top:1px solid var(--line)}
 .o-row.o-h{border-top:0;background:#f7f5f1;font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding-top:8px;padding-bottom:8px}
@@ -382,8 +382,6 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .toast.o-toast-alerta .tt{color:var(--alta)}
 .o-aviso{background:#fdf6ec;border:1px solid #f0dcb8;color:#7a5a1e;border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:600;margin-bottom:12px}
 @media (max-width:900px){
-  .o-stats{grid-template-columns:repeat(3,1fr)}
-  .o-stats.limp{grid-template-columns:repeat(3,1fr)}
   .o-row{grid-template-columns:1fr 1fr 64px 64px;row-gap:8px}
   .o-row.o-h{display:none}
   .o-row .o-nom{grid-column:1/-1}
