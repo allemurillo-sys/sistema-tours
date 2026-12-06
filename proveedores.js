@@ -42,6 +42,7 @@ function solicitudDeActividad(actividadId) {
   return lista.length ? lista.reduce((a, b) => (b.id > a.id ? b : a)) : null;
 }
 const enlaceProveedor = (s) => new URL(`proveedor.html?p=${encodeURIComponent(s.codigo)}&t=${s.token}`, location.href).href;
+const enlaceGrupo = (token) => new URL(`proveedor.html?g=${token}`, location.href).href;
 
 document.addEventListener("detalle-abierto", async () => {
   solP.seleccion.clear();
@@ -209,6 +210,7 @@ function htmlSolicitudes(c) {
       </div>
       <p class="nota">Marca los servicios y presiona "Pasar a cotizando y solicitar": cada uno recibe su número P y se abre la vista previa para enviarlo por correo o WhatsApp. El proveedor responde en su enlace.</p>
       ${pendientes ? `<p class="aviso">Guarda los cambios del itinerario antes de solicitar a los proveedores.</p>` : ""}
+      ${htmlPorProveedor()}
       ${acts.length ? `<ul class="sol-lista">${acts.map((a) => htmlFilaSolicitud(a, c)).join("")}</ul>` : `<p class="nota">La reserva no tiene servicios.</p>`}
       ${htmlCancelacionesSueltas()}
     </section>`;
@@ -269,7 +271,7 @@ function htmlFilaSolicitud(a, c) {
 
   let acciones = "";
   if (s) {
-    if (s.estado === "confirmada" && a.estado_servicio !== "confirmado" && !cambioProveedor) {
+    if (s.estado === "confirmada" && a.estado_servicio !== "confirmado" && !cambioProveedor && c.estado !== "reserva") {
       acciones += `<button type="button" class="btn primario chico" data-solp="confirmar-servicio" data-id="${s.id}" data-act="${a.id}">Confirmar servicio</button>`;
     }
     if (s.aviso === "confirmacion_final" || s.aviso === "cancelacion") {
@@ -526,32 +528,159 @@ function htmlAviso(s) {
     </div>`;
 }
 
-function htmlRegistro(s) {
-  const ahora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+// Motivos de la respuesta registrada por el agente (rediseño dic 2026: menos datos)
+const MOTIVOS_REGISTRO = ["No usa el enlace", "Respondió por llamada telefónica", "Urgente", "Otro"];
+function htmlCamposRegistro() {
   return `
-    <div class="sol-panel">
-      <h4>Registrar respuesta recibida por chat o teléfono · ${escapar(s.codigo)}</h4>
-      <p class="nota">Úsalo cuando el proveedor respondió fuera del enlace. Si después abre el enlace, verá lo que registraste a su nombre y podrá confirmarlo o corregirlo.</p>
       <div class="fila">
-        <label>Respuesta del proveedor
+        <label>Respuesta
           <select data-reg="respuesta">
             <option value="confirmar">Confirmar</option><option value="revisar">Revisar</option><option value="sin_disponibilidad">Sin disponibilidad</option>
           </select></label>
-        <label>Nombre de quien respondió <input data-reg="nombre" type="text" placeholder="Ej.: Bryan Méndez"></label>
-        <label>Medio
-          <select data-reg="medio"><option>WhatsApp</option><option>Llamada telefónica</option><option>Otro</option></select></label>
-        <label>Fecha y hora de la respuesta <input data-reg="fecha" type="datetime-local" value="${ahora}"></label>
+        <label>Nombre de quien respondió * <input data-reg="nombre" type="text" placeholder="Ej.: Bryan Méndez"></label>
+        <label>Motivo
+          <select data-reg="motivo">${MOTIVOS_REGISTRO.map((m) => `<option>${m}</option>`).join("")}</select></label>
       </div>
       <div class="fila">
-        <label>N.º de confirmación del proveedor (opcional) <input data-reg="numero" type="text"></label>
-        <label>Nota del proveedor (obligatoria si es "Revisar") <input data-reg="nota" type="text"></label>
-      </div>
-      <label>Motivo por el que lo registras tú <input data-reg="motivo" type="text" placeholder="Ej.: Respondió por el chat de WhatsApp y no usó el enlace"></label>
+        <label>Otro motivo (si eliges "Otro") <input data-reg="motivo_otro" type="text"></label>
+        <label>N.º de confirmación (opcional) <input data-reg="numero" type="text"></label>
+        <label>Nota (obligatoria si es "Revisar") <input data-reg="nota" type="text"></label>
+      </div>`;
+}
+// Lee el panel de registro; devuelve null (y avisa) si falta algo
+function leerRegistro(panel) {
+  const v = (k) => panel.querySelector(`[data-reg="${k}"]`)?.value.trim() || "";
+  if (!v("nombre")) { avisar("Escribe el nombre de la persona del proveedor que respondió.", "error"); return null; }
+  const motivo = v("motivo") === "Otro" ? v("motivo_otro") : v("motivo");
+  if (!motivo) { avisar("Escribe el motivo.", "error"); return null; }
+  if (v("respuesta") === "revisar" && !v("nota")) { avisar("Escribe la nota: qué indicó el proveedor que hay que revisar.", "error"); return null; }
+  return { respuesta: v("respuesta"), nombre: v("nombre"), motivo, numero: v("numero") || null, nota: v("nota") || null,
+    medio: v("motivo") === "Respondió por llamada telefónica" ? "Llamada telefónica" : "WhatsApp" };
+}
+async function registrarRespuestas(ids, reg) {
+  for (const id of ids) {
+    const { error } = await db.rpc("registrar_respuesta_solicitud", {
+      p_id: id, p_respuesta: reg.respuesta, p_nombre: reg.nombre, p_medio: reg.medio, p_fecha: null,
+      p_motivo: reg.motivo, p_numero: reg.numero, p_nota: reg.nota });
+    if (error) { fallo(error, "No se pudo registrar la respuesta."); return false; }
+  }
+  return true;
+}
+// Confirmación final por correo, sola, para los proveedores que prefieren correo
+async function confirmacionesPorCorreo() {
+  await recargarSoloSolicitudes();
+  const pend = (app.actual.solicitudesP || []).filter((x) => x.aviso === "confirmacion_final");
+  let enviadas = 0;
+  for (const x of pend) {
+    const k = contactoDe(x.operador_id);
+    if (!k?.correo_reservas || k.medio_preferido === "whatsapp") continue;
+    const { data, error } = await db.functions.invoke("correo", { body: { accion: "solicitud_aviso", solicitud_id: x.id, enlace_base: location.href } });
+    if (!error && !data?.error) enviadas++;
+  }
+  return enviadas;
+}
+
+function htmlRegistro(s) {
+  return `
+    <div class="sol-panel">
+      <h4>Registrar respuesta recibida por chat o teléfono · ${escapar(s.codigo)}</h4>
+      ${htmlCamposRegistro()}
       <div class="sec-botones">
         <button type="button" class="btn primario" data-solp="guardar-registro" data-id="${s.id}">Registrar respuesta</button>
         <button type="button" class="btn" data-solp="cerrar">Cancelar</button>
       </div>
     </div>`;
+}
+
+// ---------- Por proveedor (un mensaje por proveedor; cada servicio conserva su P) ----------
+function gruposProveedor() {
+  const vivas = (app.actual.solicitudesP || []).filter((x) => x.actividad_id && !["cancelada", "cerrada"].includes(x.estado)
+    && solicitudDeActividad(x.actividad_id)?.id === x.id);
+  const mapa = new Map();
+  vivas.forEach((x) => { if (!mapa.has(x.operador_id)) mapa.set(x.operador_id, []); mapa.get(x.operador_id).push(x); });
+  return [...mapa.entries()].map(([op, lista]) => ({ op, lista,
+    porEnviar: lista.filter((x) => x.estado === "borrador"),
+    esperando: lista.filter((x) => x.estado === "enviada"),
+    finales: lista.filter((x) => x.aviso === "confirmacion_final") }));
+}
+
+function textoGrupoWhatsApp(g, token, modif) {
+  const c = app.actual.cot;
+  const lineas = g.porEnviar.map((x) => {
+    const k = x.contenido || {};
+    const part = (k.participantes || []).map((p) => `${p.cantidad} ${p.categoria}`).join(", ");
+    return `• ${x.codigo}${x.version > 1 ? ` v${x.version}` : ""}: ${k.servicio} · ${fechaLarga(k.fecha)}${k.hora_inicio ? " · " + hora(k.hora_inicio) : ""} · ${part}${k.no_facturar ? " · *** NO FACTURAR ***" : ""}`;
+  });
+  return [modif ? "MODIFICACIÓN: hay cambios, por favor confirme de nuevo." : "",
+    `Solicitud de servicios · The House of Tours · ${c.numero}`, `Titular: ${c.nombre} ${c.apellido}`, ...lineas, "",
+    "Para confirmar, revisar o indicar que no hay disponibilidad (cada servicio por separado o todos juntos), ingrese al enlace:",
+    enlaceGrupo(token)].filter((x, i) => i > 0 || x).join("\n");
+}
+
+function textoGrupoFinal(g) {
+  const lineas = g.finales.map((x) => `• ${x.codigo}: ${x.contenido?.servicio} · ${fechaLarga(x.contenido?.fecha)} · código del cliente ${x.contenido?.codigo_reserva}`);
+  return [`CONFIRMADAS · The House of Tours · ${app.actual.cot.numero}`, `Titular: ${app.actual.cot.nombre} ${app.actual.cot.apellido}`, ...lineas, "",
+    "El cliente presentará estos códigos en su tiquete."].join("\n");
+}
+
+function htmlPorProveedor() {
+  const grupos = gruposProveedor().filter((g) => g.porEnviar.length || g.esperando.length || g.finales.length);
+  if (!grupos.length) return "";
+  return `<div class="pp-lista">${grupos.map((g) => {
+    const k = contactoDe(g.op) || {};
+    const medio = solP.medio["g" + g.op] || k.medio_preferido || "correo";
+    const abierto = solP.abierto?.tipo?.startsWith("g-") && solP.abierto.op === g.op ? solP.abierto.tipo : null;
+    const sinDato = medio === "correo" ? !k.correo_reservas : !k.whatsapp;
+    return `
+      <div class="pp-prov">
+        <div class="pp-cab">
+          <strong>${escapar(nombreOperador(g.op) || "Proveedor")}</strong>
+          <span class="nota">${[g.porEnviar.length && `${g.porEnviar.length} por enviar`, g.esperando.length && `${g.esperando.length} esperando respuesta`, g.finales.length && `${g.finales.length} confirmación final por enviar`].filter(Boolean).join(" · ")}</span>
+        </div>
+        <div class="sec-botones">
+          ${g.porEnviar.length ? `<button type="button" class="btn chico primario" data-solp="g-enviar" data-op="${g.op}">Enviar ${g.porEnviar.length === 1 ? "la solicitud" : `las ${g.porEnviar.length} solicitudes`} en un mensaje</button>` : ""}
+          ${g.esperando.length ? `<button type="button" class="btn chico" data-solp="g-registro" data-op="${g.op}">Registrar respuesta por chat</button>` : ""}
+          ${g.finales.length ? `<button type="button" class="btn chico primario" data-solp="g-final" data-op="${g.op}">Enviar confirmación final${g.finales.length > 1 ? ` (${g.finales.length})` : ""}</button>` : ""}
+        </div>
+        ${abierto === "g-enviar" ? `
+          <div class="sol-panel">
+            <p class="nota">Un solo mensaje con un enlace: el proveedor responde cada servicio por separado o todos juntos. Servicios: ${g.porEnviar.map((x) => escapar(x.codigo + " " + (x.contenido?.servicio || ""))).join(", ")}.</p>
+            <div class="fila-form">
+              <label>Enviar por
+                <select data-solp-medio="g${g.op}">
+                  <option value="correo" ${medio === "correo" ? "selected" : ""}>Correo${k.correo_reservas ? ` (${escapar(k.correo_reservas)})` : " (sin correo)"}</option>
+                  <option value="whatsapp" ${medio === "whatsapp" ? "selected" : ""}>WhatsApp${k.whatsapp ? ` (${escapar(k.whatsapp)})` : " (sin número)"}</option>
+                </select></label>
+              <button type="button" class="btn primario" data-solp="g-enviar-ya" data-op="${g.op}" ${sinDato ? "disabled" : ""}>${medio === "correo" ? "Enviar por correo" : "Abrir WhatsApp"}</button>
+              <button type="button" class="btn" data-solp="cerrar">Cerrar</button>
+            </div>
+            ${sinDato ? `<p class="aviso">Falta el ${medio === "correo" ? "correo" : "WhatsApp"} para reservas de este proveedor.</p>` : ""}
+          </div>` : ""}
+        ${abierto === "g-registro" ? `
+          <div class="sol-panel">
+            <p class="nota">Marca los servicios a los que corresponde la respuesta.</p>
+            <div>${g.esperando.map((x) => `<label class="check-linea chico"><input type="checkbox" data-greg="${x.id}" checked> ${escapar(x.codigo)} · ${escapar(x.contenido?.servicio || "")} · ${escapar(fechaLarga(x.contenido?.fecha))}</label>`).join("")}</div>
+            ${htmlCamposRegistro()}
+            <div class="sec-botones">
+              <button type="button" class="btn primario" data-solp="g-registro-guardar" data-op="${g.op}">Registrar</button>
+              <button type="button" class="btn" data-solp="cerrar">Cancelar</button>
+            </div>
+          </div>` : ""}
+        ${abierto === "g-final" ? `
+          <div class="sol-panel">
+            <pre class="correo-vista">${escapar(textoGrupoFinal(g))}</pre>
+            <div class="fila-form">
+              <label>Enviar por
+                <select data-solp-medio="g${g.op}">
+                  <option value="correo" ${medio === "correo" ? "selected" : ""}>Correo</option>
+                  <option value="whatsapp" ${medio === "whatsapp" ? "selected" : ""}>WhatsApp</option>
+                </select></label>
+              <button type="button" class="btn primario" data-solp="g-final-ya" data-op="${g.op}" ${sinDato ? "disabled" : ""}>${medio === "correo" ? "Enviar por correo" : "Abrir WhatsApp"}</button>
+              <button type="button" class="btn" data-solp="cerrar">Cerrar</button>
+            </div>
+          </div>` : ""}
+      </div>`;
+  }).join("")}</div>`;
 }
 
 function htmlMensaje(s) {
@@ -799,20 +928,92 @@ $("detalleContenido").addEventListener("click", async (e) => {
     }
 
     case "guardar-registro": {
-      const panel = btn.closest(".sol-panel");
-      const v = (k) => panel.querySelector(`[data-reg="${k}"]`).value.trim();
-      if (!v("nombre")) return avisar("Escribe el nombre de la persona del proveedor que respondió.", "error");
-      if (!v("motivo")) return avisar("Escribe el motivo por el que registras la respuesta.", "error");
-      if (v("respuesta") === "revisar" && !v("nota")) return avisar("Escribe la nota: qué indicó el proveedor que hay que revisar.", "error");
+      const reg = leerRegistro(btn.closest(".sol-panel"));
+      if (!reg) return;
       await conBoton(btn, async () => {
-        const { error } = await db.rpc("registrar_respuesta_solicitud", {
-          p_id: s.id, p_respuesta: v("respuesta"), p_nombre: v("nombre"), p_medio: v("medio"),
-          p_fecha: v("fecha") ? new Date(v("fecha")).toISOString() : null, p_motivo: v("motivo"),
-          p_numero: v("numero") || null, p_nota: v("nota") || null
-        });
-        if (error) return fallo(error, "No se pudo registrar la respuesta.");
+        if (!(await registrarRespuestas([s.id], reg))) return;
+        const correos = reg.respuesta === "confirmar" ? await confirmacionesPorCorreo() : 0;
         solP.abierto = null;
-        await recargarSolicitudes("Respuesta del proveedor registrada.");
+        await recargarSolicitudes(`Respuesta registrada.${reg.respuesta === "confirmar" ? " Servicio confirmado: su código R se generó solo." : ""}${correos ? " Confirmación final enviada por correo." : ""}`);
+      });
+      break;
+    }
+
+    // ----- Por proveedor -----
+    case "g-enviar":
+    case "g-registro":
+    case "g-final":
+      solP.abierto = { tipo: btn.dataset.solp, op: Number(btn.dataset.op) };
+      pintarDetalle();
+      break;
+
+    case "g-enviar-ya": {
+      const g = gruposProveedor().find((x) => x.op === Number(btn.dataset.op));
+      if (!g?.porEnviar.length) return;
+      const medio = document.querySelector(`[data-solp-medio="g${g.op}"]`).value;
+      const ids = g.lista.map((x) => x.id);
+      await conBoton(btn, async () => {
+        for (const x of g.porEnviar) {   // contenido al día antes de enviar
+          const { data } = await db.rpc("refrescar_solicitud", { p_id: x.id });
+          if (data) x.contenido = data;
+        }
+        const { data: grupo, error } = await db.rpc("agrupar_solicitudes", { p_ids: ids });
+        if (error) return fallo(error, "No se pudo preparar el mensaje.");
+        if (medio === "correo") {
+          const { data, error: e2 } = await db.functions.invoke("correo", { body: { accion: "grupo_enviar", grupo_id: grupo.id, ids: g.porEnviar.map((x) => x.id), enlace_base: location.href } });
+          if (e2 || data?.error) return avisar(await errorFuncion(e2, data), "error");
+          solP.abierto = null;
+          return recargarSolicitudes(`${g.porEnviar.length} ${g.porEnviar.length === 1 ? "solicitud enviada" : "solicitudes enviadas"} en un correo a ${data.para}.`);
+        }
+        const k = contactoDe(g.op);
+        window.open(enlaceWhatsApp(k?.whatsapp, textoGrupoWhatsApp(g, grupo.token, g.porEnviar.some((x) => x.aviso === "modificacion"))), "_blank", "noopener");
+        if (!confirm(`¿Se envió el mensaje a ${nombreOperador(g.op)} por WhatsApp?\n\nPresiona Aceptar solo después de presionar Enviar en WhatsApp.`)) return;
+        for (const x of g.porEnviar) {
+          const { error: e3 } = await db.rpc("marcar_solicitud_enviada", { p_id: x.id, p_medio: "whatsapp" });
+          if (e3) return fallo(e3, "No se pudo registrar el envío.");
+        }
+        solP.abierto = null;
+        await recargarSolicitudes(`${g.porEnviar.length} ${g.porEnviar.length === 1 ? "solicitud registrada" : "solicitudes registradas"} como enviadas por WhatsApp.`);
+      });
+      break;
+    }
+
+    case "g-registro-guardar": {
+      const panel = btn.closest(".sol-panel");
+      const ids = [...panel.querySelectorAll("[data-greg]:checked")].map((x) => Number(x.dataset.greg));
+      if (!ids.length) return avisar("Marca al menos un servicio.", "error");
+      const reg = leerRegistro(panel);
+      if (!reg) return;
+      await conBoton(btn, async () => {
+        if (!(await registrarRespuestas(ids, reg))) return;
+        const correos = reg.respuesta === "confirmar" ? await confirmacionesPorCorreo() : 0;
+        solP.abierto = null;
+        await recargarSolicitudes(`Respuesta registrada en ${ids.length} ${ids.length === 1 ? "servicio" : "servicios"}.${reg.respuesta === "confirmar" ? " Sus códigos R se generaron solos." : ""}${correos ? " Confirmación final enviada por correo." : ""}`);
+      });
+      break;
+    }
+
+    case "g-final-ya": {
+      const g = gruposProveedor().find((x) => x.op === Number(btn.dataset.op));
+      if (!g?.finales.length) return;
+      const medio = document.querySelector(`[data-solp-medio="g${g.op}"]`).value;
+      await conBoton(btn, async () => {
+        if (medio === "correo") {
+          for (const x of g.finales) {
+            const { data, error } = await db.functions.invoke("correo", { body: { accion: "solicitud_aviso", solicitud_id: x.id, enlace_base: location.href } });
+            if (error || data?.error) return avisar(await errorFuncion(error, data), "error");
+          }
+          solP.abierto = null;
+          return recargarSolicitudes("Confirmación final enviada por correo.");
+        }
+        window.open(enlaceWhatsApp(contactoDe(g.op)?.whatsapp, textoGrupoFinal(g)), "_blank", "noopener");
+        if (!confirm("¿Se envió la confirmación final por WhatsApp?\n\nPresiona Aceptar solo después de presionar Enviar en WhatsApp.")) return;
+        for (const x of g.finales) {
+          const { error } = await db.rpc("marcar_aviso_enviado", { p_id: x.id, p_medio: "whatsapp", p_nota: null });
+          if (error) return fallo(error, "No se pudo registrar el aviso.");
+        }
+        solP.abierto = null;
+        await recargarSolicitudes("Confirmación final registrada como enviada por WhatsApp.");
       });
       break;
     }

@@ -198,7 +198,7 @@ function pintar() {
 }
 
 async function llamar(cuerpo) {
-  const { data, error } = await db.functions.invoke("correo", { body: { codigo, token, ...cuerpo } });
+  const { data, error } = await db.functions.invoke("correo", { body: { codigo, token, enlace_base: location.href, ...cuerpo } });
   if (error || data?.error) {
     let m = data?.error;
     try { m ||= (await error.context.json())?.error; } catch { /* sin detalle */ }
@@ -273,4 +273,4 @@ $("contenido").addEventListener("click", async (ev) => {
   }
 });
 
-cargar();
+if (!params.get("g")) cargar();   // con ?g= se abre la página de varios servicios (proveedor-grupo.js)

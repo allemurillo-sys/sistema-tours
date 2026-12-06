@@ -15,6 +15,7 @@
 //   proveedor_mensaje   (proveedor) → mensaje del proveedor desde el enlace
 //   solicitud_aviso    (panel)     → confirmación final (con el R) o cancelación al proveedor por correo
 //   proveedor_recibido (proveedor) → "Recibido" de una cancelación
+//   grupo_enviar       (panel)     → un solo correo al proveedor con varios servicios (enlace proveedor.html?g=)
 // =====================================================
 import { createClient } from "npm:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.16";
@@ -136,6 +137,8 @@ function textoSolicitud(s: any, enlace: string, aviso?: string) {
     `Fecha: ${fechaLarga(c.fecha)}${c.hora_inicio ? ` · Hora: ${hora(c.hora_inicio)}${c.hora_fin ? " a " + hora(c.hora_fin) : ""}` : ""}`,
     c.transporte && c.recogida ? `Pick up: ${c.recogida}${c.hora_recogida ? " · " + hora(c.hora_recogida) : ""}` : "",
     c.transporte && c.dejada ? `Drop off: ${c.dejada}` : "",
+    !c.transporte && c.como_llega ? `Llegada: ${c.como_llega}` : "",
+    c.agente ? `Reservó: ${c.agente}` : "",
     `Participantes (tarifa neta por persona):\n${filas}`,
     Number(c.transporte_neto) ? `Transporte neto: ${usd(c.transporte_neto)}` : "",
     conIva ? `Total sin IVA: ${usd(c.total - c.total_iva)}\nIVA${c.iva_pct ? ` ${c.iva_pct} %` : ""}: ${usd(c.total_iva)}` : "",
@@ -148,7 +151,7 @@ function textoSolicitud(s: any, enlace: string, aviso?: string) {
 
 // Correo HTML de la solicitud: tabla con los datos y el botón al enlace
 // (el panel tiene una copia para la vista previa en proveedores.js: si cambias una, cambia la otra)
-function htmlSolicitud(s: any, enlace: string, empresa: any, agente: any, aviso?: string) {
+function htmlSolicitud(s: any, enlace: string, empresa: any, agente: any, aviso?: string, soloCuerpo = false): any {
   const c = s.contenido || {};
   const fila = (k: string, v: string) => v ? `<tr><td style="padding:6px 10px;color:#6b7a73;white-space:nowrap;vertical-align:top">${escapar(k)}</td><td style="padding:6px 10px;font-weight:bold">${escapar(v)}</td></tr>` : "";
   const ivaTxt = (sin: number, iva: number, pct: any) => pct ? `<div style="font-size:11px;color:#6b7a73">${usd(sin)} + IVA${pct === true ? "" : " " + pct + " %"} ${usd(iva)}</div>` : "";
@@ -160,6 +163,7 @@ function htmlSolicitud(s: any, enlace: string, empresa: any, agente: any, aviso?
     ? `<img src="${escapar(empresa.logo)}" alt="${escapar(empresa?.nombre_legal || "The House of Tours")}" style="max-height:48px;max-width:180px">`
     : `<strong style="font-size:18px;color:#1f5a3e">The House of Tours</strong>`;
   const pie = [empresa?.nombre_legal, empresa?.cedula && `Céd. ${empresa.cedula}`, empresa?.direccion, empresa?.movil, empresa?.correo].filter(Boolean).map(escapar).join(" · ");
+  if (soloCuerpo) return { fila, part, filasIva, conIva, c };
   return `<!doctype html><html><body style="margin:0;background:#f2f5f3;font-family:Arial,Helvetica,sans-serif;color:#1d2a24">
   <div style="max-width:640px;margin:0 auto;padding:24px 16px">
    <div style="background:#fff;border-radius:12px;padding:22px">
@@ -174,7 +178,8 @@ function htmlSolicitud(s: any, enlace: string, empresa: any, agente: any, aviso?
       ${fila("Fecha", fechaLarga(c.fecha))}
       ${fila("Hora", c.hora_inicio ? hora(c.hora_inicio) + (c.hora_fin ? " a " + hora(c.hora_fin) : "") : "Por confirmar")}
       ${c.transporte ? fila("Pick up", c.recogida ? `${c.recogida}${c.hora_recogida ? " · " + hora(c.hora_recogida) : ""}` : "") : ""}
-      ${c.transporte ? fila("Drop off", c.dejada || "") : ""}
+      ${c.transporte ? fila("Drop off", c.dejada || "") : fila("Llegada", c.como_llega || "")}
+      ${fila("Reservó", c.agente || "")}
     </table>
     <table width="100%" style="border-collapse:collapse;font-size:14px;margin-top:12px;border-top:1px solid #dfe6e2">
       <tr style="color:#6b7a73;font-size:12px"><td style="padding:6px 10px">Participantes</td><td style="padding:6px 10px;text-align:right">Neto por persona</td><td style="padding:6px 10px;text-align:right">Subtotal</td></tr>
@@ -190,6 +195,76 @@ function htmlSolicitud(s: any, enlace: string, empresa: any, agente: any, aviso?
    </div>
    ${pie ? `<p style="font-size:12px;color:#6b7a73;text-align:center;margin:14px 0 0">${pie}</p>` : ""}
   </div></body></html>`;
+}
+
+// Bloque de un servicio dentro del correo con varios servicios (mismos datos que htmlSolicitud)
+function bloqueServicio(s: any) {
+  const { fila, part, filasIva, conIva, c } = htmlSolicitud(s, "", null, null, undefined, true);
+  return `<div style="border:1px solid #dfe6e2;border-radius:10px;padding:14px;margin-top:14px">
+    <div style="font-size:17px;font-weight:bold;margin-bottom:6px">${escapar(s.codigo)}${s.version > 1 ? ` · versión ${s.version}` : ""} · ${escapar(c.servicio || "")}</div>
+    ${s.aviso === "modificacion" ? `<p style="background:#fcebdd;color:#8a3b12;padding:8px 10px;border-radius:8px;font-weight:bold">MODIFICACIÓN: hubo cambios en este servicio.</p>` : ""}
+    ${c.no_facturar ? `<p style="background:#b3261e;color:#fff;padding:8px 10px;border-radius:8px;font-weight:bold;text-align:center">*** NO FACTURAR ***</p>` : ""}
+    <table style="border-collapse:collapse;font-size:15px">
+      ${fila("Fecha", fechaLarga(c.fecha))}
+      ${fila("Hora", c.hora_inicio ? hora(c.hora_inicio) + (c.hora_fin ? " a " + hora(c.hora_fin) : "") : "Por confirmar")}
+      ${c.transporte ? fila("Pick up", c.recogida ? `${c.recogida}${c.hora_recogida ? " · " + hora(c.hora_recogida) : ""}` : "") : ""}
+      ${c.transporte ? fila("Drop off", c.dejada || "") : fila("Llegada", c.como_llega || "")}
+      ${fila("Reservó", c.agente || "")}
+    </table>
+    <table width="100%" style="border-collapse:collapse;font-size:14px;margin-top:8px;border-top:1px solid #dfe6e2">
+      ${part}
+      ${Number(c.transporte_neto) ? `<tr><td style="padding:5px 10px">Transporte</td><td></td><td style="padding:5px 10px;text-align:right">${usd(c.transporte_neto)}</td></tr>` : ""}
+      ${filasIva}
+      <tr style="border-top:2px solid #1d2a24"><td style="padding:8px 10px;font-weight:bold">TOTAL NETO${conIva ? " (IVA incluido)" : ""}</td><td></td><td style="padding:8px 10px;text-align:right;font-weight:bold">${usd(c.total)}</td></tr>
+    </table>
+    ${c.notas ? `<p style="margin:10px 0 0"><strong>Notas:</strong> ${escapar(c.notas)}</p>` : ""}
+  </div>`;
+}
+
+function htmlGrupo(lista: any[], enlace: string, empresa: any, agente: any) {
+  const c = lista[0]?.contenido || {};
+  const marca = empresa?.logo
+    ? `<img src="${escapar(empresa.logo)}" alt="${escapar(empresa?.nombre_legal || "The House of Tours")}" style="max-height:48px;max-width:180px">`
+    : `<strong style="font-size:18px;color:#1f5a3e">The House of Tours</strong>`;
+  const pie = [empresa?.nombre_legal, empresa?.cedula && `Céd. ${empresa.cedula}`, empresa?.direccion, empresa?.movil, empresa?.correo].filter(Boolean).map(escapar).join(" · ");
+  return `<!doctype html><html><body style="margin:0;background:#f2f5f3;font-family:Arial,Helvetica,sans-serif;color:#1d2a24">
+  <div style="max-width:640px;margin:0 auto;padding:24px 16px">
+   <div style="background:#fff;border-radius:12px;padding:22px">
+    <table width="100%" style="border-bottom:2px solid #2f7a55;margin-bottom:14px"><tr><td>${marca}</td>
+      <td style="text-align:right"><div style="font-size:12px;color:#6b7a73;text-transform:uppercase">Solicitud de servicios</div>
+      <div style="font-size:22px;font-weight:bold">${lista.length} ${lista.length === 1 ? "servicio" : "servicios"}</div>
+      <div style="font-size:12px;color:#6b7a73">Ref. ${escapar(c.codigo_reserva || c.cotizacion || "")}</div></td></tr></table>
+    <p style="margin:0">Titular: <strong>${escapar(c.titular || "")}</strong></p>
+    ${lista.map(bloqueServicio).join("")}
+    <p style="margin:20px 0 6px">Puede <strong>confirmar</strong>, <strong>revisar</strong> o indicar que <strong>no hay disponibilidad</strong> de cada servicio, o confirmarlos todos juntos, en el enlace:</p>
+    <p style="margin:0 0 6px"><a href="${escapar(enlace)}" style="background:#2f7a55;color:#fff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;display:inline-block">Responder solicitud</a></p>
+    ${agente?.nombre ? `<p style="font-size:13px;color:#6b7a73;margin-top:16px">Agente: ${escapar(agente.nombre)}${agente.correo ? " · " + escapar(agente.correo) : ""}</p>` : ""}
+   </div>
+   ${pie ? `<p style="font-size:12px;color:#6b7a73;text-align:center;margin:14px 0 0">${pie}</p>` : ""}
+  </div></body></html>`;
+}
+
+// Confirmación final automática por correo cuando el proveedor confirma (si prefiere correo)
+async function confirmacionFinalAuto(solicitudId: number, base: string) {
+  try {
+    if (!baseValida(base)) return;
+    const { data: s } = await db.from("solicitudes_proveedor").select("*").eq("id", solicitudId).maybeSingle();
+    if (!s || s.aviso !== "confirmacion_final") return;
+    const { data: op } = await db.from("tar_operadores").select("correo_reservas, medio_preferido").eq("operador_id", s.operador_id).limit(1).maybeSingle();
+    if (!op?.correo_reservas || op.medio_preferido === "whatsapp") return;
+    const ct = await cuenta();
+    if (!ct.direccion || !ct.clave) return;
+    const { data: empresa } = await db.from("empresa").select("nombre_legal").eq("id", 1).maybeSingle();
+    const c = s.contenido || {};
+    const enlace = enlaceSolicitud(base, s);
+    const detalle = `${c.servicio} · ${fechaLarga(c.fecha)}${c.hora_inicio ? " · " + hora(c.hora_inicio) : ""} · Titular: ${c.titular}`;
+    const asunto = `CONFIRMADA · ${s.codigo} · Código del cliente ${c.codigo_reserva}`;
+    const txt = `Reserva CONFIRMADA\n\nSolicitud ${s.codigo} · ${detalle}\nCódigo del cliente: ${c.codigo_reserva}\n\nEl cliente presentará este código en su voucher.\n\nThe House of Tours`;
+    await mandar(op.correo_reservas, asunto, `${txt}\n\n${enlace}`, html(txt, enlace, "Ver solicitud", empresa?.nombre_legal || "The House of Tours"));
+    await db.from("solicitudes_proveedor").update({ aviso: null, aviso_desde: null, confirmacion_final_en: new Date().toISOString() }).eq("id", s.id);
+    await db.from("solicitud_eventos").insert({ solicitud_id: s.id, tipo: "confirmacion_final", detalle: { aviso: "confirmacion_final", medio: "correo", para: op.correo_reservas, automatica: true } });
+    await db.from("bitacora").insert({ cotizacion_id: s.cotizacion_id, accion: "confirmación final enviada al proveedor", detalle: `${s.codigo} por correo a ${op.correo_reservas} (automática)` });
+  } catch (_) { /* queda en pendientes para enviarla a mano */ }
 }
 
 const NOMBRE_RESPUESTA: Record<string, string> = { confirmar: "Confirmar", revisar: "Revisar", sin_disponibilidad: "Sin disponibilidad" };
@@ -270,6 +345,10 @@ Deno.serve(async (req) => {
         `${s?.respuesta_numero ? `\nN.º de confirmación: ${s.respuesta_numero}` : ""}${s?.respuesta_nota ? `\nNota: ${s.respuesta_nota}` : ""}` +
         `\n\nLa reserva quedó marcada en el panel.`;
       await avisarAgente(r.id, asunto, txt);
+      if (String(cuerpo.respuesta) === "confirmar") {
+        const base = String(cuerpo.enlace_base ?? req.headers.get("referer") ?? "").trim();
+        await confirmacionFinalAuto(r.id, base);
+      }
       return responder({ ok: true });
     }
 
@@ -371,6 +450,47 @@ Deno.serve(async (req) => {
         await db.from("mensajes").update({ estado: "error", error: m }).eq("id", fila.id);
         return responder({ error: m }, 502);
       }
+    }
+
+    // ---------- Un solo correo al proveedor con varios servicios (cada uno con su P) ----------
+    if (accion === "grupo_enviar") {
+      const base = String(cuerpo.enlace_base ?? "").trim();
+      if (!baseValida(base)) return responder({ error: "No se pudo armar el enlace del proveedor." }, 400);
+      const { data: g } = await db.from("solicitud_grupos").select("*").eq("id", Number(cuerpo.grupo_id)).maybeSingle();
+      if (!g) return responder({ error: "No se encontró el grupo de solicitudes." }, 404);
+      let q = db.from("solicitudes_proveedor").select("*").eq("grupo_id", g.id).in("estado", ["borrador", "enviada"]).order("id");
+      const ids = Array.isArray(cuerpo.ids) ? cuerpo.ids.map(Number).filter(Boolean) : [];
+      if (ids.length) q = q.in("id", ids);
+      const { data: lista } = await q;
+      if (!lista?.length) return responder({ error: "No hay solicitudes por enviar." }, 400);
+      const { data: op } = await db.from("tar_operadores").select("nombre, correo_reservas").eq("operador_id", g.operador_id).limit(1).maybeSingle();
+      if (!op?.correo_reservas) return responder({ error: "El proveedor no tiene correo para reservas. Agrégalo en Tarifario › Operadores o envíala por WhatsApp." }, 400);
+      const { data: empresa } = await db.from("empresa").select("*").eq("id", 1).maybeSingle();
+      const { data: agente } = await db.from("perfiles").select("nombre, correo").eq("id", yo.id).maybeSingle();
+      for (const s of lista) {
+        if (s.estado === "borrador" && s.actividad_id) {
+          const { data: nuevo, error } = await db.rpc("solicitud_contenido", { p_actividad: s.actividad_id });
+          if (error) throw error;
+          if (nuevo) s.contenido = nuevo;
+        }
+      }
+      const enlace = `${base.replace(/[^/]*$/, "")}proveedor.html?g=${g.token}`;
+      const modif = lista.some((s: any) => s.aviso === "modificacion");
+      const c0 = lista[0].contenido || {};
+      const asunto = `${modif ? "MODIFICACIÓN · " : ""}Solicitud de ${lista.length === 1 ? "servicio" : lista.length + " servicios"} · ${lista.map((s: any) => s.codigo).join(", ")} · ${c0.titular ?? ""}`;
+      const texto = [`Solicitud de servicios · Ref. ${c0.codigo_reserva || c0.cotizacion}`, `Titular: ${c0.titular}`, "",
+        ...lista.map((s: any) => textoSolicitud(s, "").split("\n").filter((l: string) => !l.startsWith("Para confirmar") && l !== "" && !l.startsWith("Titular:")).join("\n") + "\n"),
+        `Para confirmar, revisar o indicar que no hay disponibilidad (cada servicio o todos juntos), ingrese al enlace:\n${enlace}`].join("\n");
+      await mandar(op.correo_reservas, asunto, texto, htmlGrupo(lista, enlace, empresa, agente));
+      const ahora = new Date().toISOString();
+      for (const s of lista) {
+        const m = s.aviso === "modificacion";
+        await db.from("solicitudes_proveedor").update({ contenido: s.contenido, estado: "enviada", medio: "correo", enviada_en: ahora, enviada_por: yo.id, ...(m ? { aviso: null, aviso_desde: null } : {}) }).eq("id", s.id);
+        await db.from("solicitud_eventos").insert({ solicitud_id: s.id, tipo: "enviada", autor: yo.id, detalle: { medio: "correo", version: s.version, para: op.correo_reservas, modificacion: m, grupo: g.id } });
+      }
+      await db.from("bitacora").insert({ cotizacion_id: g.cotizacion_id, accion: "solicitud al proveedor enviada",
+        detalle: `${lista.map((s: any) => s.codigo).join(", ")} en un correo a ${op.correo_reservas}`, usuario_id: yo.id });
+      return responder({ ok: true, para: op.correo_reservas, enlace, enviadas: lista.length });
     }
 
     if (accion === "solicitud_enviar" || accion === "solicitud_mensaje" || accion === "solicitud_aviso") {

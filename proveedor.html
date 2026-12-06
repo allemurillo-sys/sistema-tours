@@ -50,6 +50,14 @@
       small.iva { display: block; font-size: .78rem; color: #6b7a73; font-weight: normal; }
     .iva-fila td { color: #6b7a73; font-size: .9rem; padding-top: 4px; padding-bottom: 4px; }
     .no-facturar { background: #b3261e; color: #fff; padding: 10px 14px; border-radius: 8px; font-weight: 800; font-size: 1.1rem; text-align: center; letter-spacing: 1px; margin: 0 0 14px; }
+    .grp-serv { border: 1px solid var(--linea); border-radius: 10px; padding: 14px; margin-top: 14px; }
+    .grp-cab { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .grp-chip { font-size: .8rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #eef2f0; }
+    .grp-chip.ok { background: var(--verde-suave); color: var(--verde-hondo); }
+    .grp-chip.alerta { background: var(--alerta-fondo, #FCEBDD); color: var(--alerta, #8A3B12); }
+    .grp-botones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .grp-botones button { font: inherit; font-weight: 700; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--linea); background: #fff; cursor: pointer; }
+    .grp-botones .si { background: var(--verde); color: #fff; border-color: var(--verde); }
     .vista-previa { background: #1d2a24; color: #fff; padding: 10px 14px; border-radius: 8px; font-weight: bold; margin: 0 0 14px; }
   </style>
   <link rel="stylesheet" href="movil.css?v=8">
@@ -62,7 +70,8 @@
   </main>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js?v=16"></script>
-  <script src="proveedor.js?v=7"></script>
+  <script src="proveedor.js?v=8"></script>
+  <script src="proveedor-grupo.js?v=1"></script>
   <script src="movil.js?v=8"></script>
 </body>
 </html>

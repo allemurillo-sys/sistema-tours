@@ -245,3 +245,8 @@
 .cj-anulado td { text-decoration: line-through; opacity: .6; }
 .menu-cuenta.caja-abierta { background: #2F6E4F; color: #fff; }
 #caja { z-index: 65; }
+
+/* Etapa 4 · un mensaje por proveedor */
+.pp-lista { display: grid; gap: 10px; margin: 8px 0 14px; }
+.pp-prov { border: 1px solid var(--linea, #dfe6e2); border-radius: 8px; padding: 10px 12px; background: #fff; }
+.pp-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
