@@ -55,6 +55,7 @@ function htmlContenido(c) {
       ${fila("Hora", c.hora_inicio ? hora(c.hora_inicio) + (c.hora_fin ? " a " + hora(c.hora_fin) : "") : "Por confirmar")}
       ${c.transporte ? fila("Pick up", c.recogida ? `${c.recogida}${c.hora_recogida ? " · " + hora(c.hora_recogida) : ""}` : "") : ""}
       ${c.transporte ? fila("Drop off", c.dejada) : ""}
+      ${c.transporte ? "" : fila("Llegada", c.como_llega)}${fila("Reservó", c.agente)}
     </dl>
     <table class="part">
       <thead><tr><th>Participantes</th><th class="num">Neto por persona</th><th class="num">Subtotal</th></tr></thead>

@@ -93,6 +93,7 @@ function htmlTransporte(a, puedeResponder) {
   ].filter(Boolean).map((x) => `<p class="act-lugar">${escapar(x)}</p>`).join("");
 
   if (a.transporte_modo === "sin_transporte") return `<p class="act-lugar">${escapar(t("t_sin_servicio"))}</p>`;
+  if (a.transporte_modo === "incluido" && a.transporte_respuesta === false) return `<p class="act-lugar">${escapar(t("t_sin_cuenta"))}</p>`;
   if (a.transporte_modo === "incluido") return `<p class="act-lugar"><strong>${escapar(t("t_incluido"))}</strong></p>${lugares}`;
 
   const costo = Number(a.transporte_costo) ? `+${dinero(a.transporte_costo)}` : t("t_sin_costo");
@@ -303,7 +304,7 @@ function pieEmpresa(e) {
 function htmlVoucher(d, a, saldo) {
   const fila = (clave, valor, ancha = false) => (valor ? `<div class="vch-fila${ancha ? " ancha" : ""}"><dt>${etiqueta(clave)}</dt><dd>${valor}</dd></div>` : "");
   const horario = a.hora_inicio ? `${hora(a.hora_inicio)}${a.hora_fin ? " – " + hora(a.hora_fin) : ""}` : t("c_horario_pendiente");
-  const conTransporte = a.transporte_modo === "incluido" || (a.transporte_modo === "opcional" && a.transporte_respuesta === true);
+  const conTransporte = (a.transporte_modo === "incluido" && a.transporte_respuesta !== false) || (a.transporte_modo === "opcional" && a.transporte_respuesta === true);
   const participantes = a.participantes.map((p) => `${p.cantidad} ${escapar(nombreCategoria(p))}${p.opcion ? ` (${escapar(p.opcion)})` : ""}`).join(", ");
   return `
     <article class="vch">

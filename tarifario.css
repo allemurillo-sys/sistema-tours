@@ -241,3 +241,5 @@ textarea { font: inherit; padding: 10px 12px; border: 1px solid var(--linea); bo
   .tcat-bloque { position: static; }
   .tcat-bloque .btn { flex: 1 1 45%; }
 }
+.tar-incompletos { margin: 8px 0 12px; padding: 8px 12px; border: 1px solid #F3C9AE; background: #FFF8F3; border-radius: 8px; }
+.tar-incompletos summary { cursor: pointer; }

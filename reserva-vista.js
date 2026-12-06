@@ -55,7 +55,7 @@ function resumenPaso(a, n) {
   }
   if (n === 2) return `${personasTexto(a)} · ${dinero(subtotalPersonas(a))} · ${a.pago_cliente === "cash" ? "método de pago: Cash" : a.pago_cliente === "tc" ? "método de pago: TC" : "falta el método de pago"}${a.tarifa_tipo === "manual" ? " · precio escrito a mano" : ""}`;
   if (n === 3) {
-    if (a.transporte_modo === "sin_transporte") return "No lleva transporte: llegan por su cuenta";
+    if (a.transporte_modo === "sin_transporte" || a.transporte_respuesta === "no") return `No lleva transporte: ${a.como_llega ? a.como_llega : "llegan por su cuenta"}`;
     const recoge = a.lugar_recogida ? ` · recogen${a.hora_recogida ? " a las " + a.hora_recogida : ""} en ${a.lugar_recogida}` : "";
     if (a.transporte_modo === "incluido") return `Incluido en el precio${recoge}`;
     const resp = a.transporte_respuesta === "si" ? "sí lo quiere" : a.transporte_respuesta === "no" ? "no lo quiere" : "el cliente no ha respondido";
@@ -85,7 +85,7 @@ function faltasServicio(a) {
   else if (pers && a.participantes.some((p) => p.cantidad > 0 && !(p.precio_unitario > 0)
     && !(tieneFilaGrupo(a) && !esCategoriaGrupo(p.categoria_id)))) f.push({ paso: 2, texto: "Hay personas sin precio." });
 
-  const lleva = a.transporte_modo === "incluido" || (a.transporte_modo === "opcional" && a.transporte_respuesta === "si");
+  const lleva = llevaTransporte(a);
   if (lleva && !String(a.lugar_recogida || "").trim()) f.push({ paso: 3, texto: "Falta dónde lo recogen." });
   if (lleva && !a.hora_recogida) f.push({ paso: 3, texto: "Falta la hora en que lo recogen." });
   if (transportePendiente(a)) f.push({ paso: 3, texto: "El cliente no ha dicho si quiere transporte." });

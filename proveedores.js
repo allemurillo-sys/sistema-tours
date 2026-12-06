@@ -63,6 +63,7 @@ function htmlContenidoSolicitud(c) {
       ${fila("Fecha", fechaLarga(c.fecha))}${fila("Hora", horario)}
       ${c.transporte ? fila("Pick up", c.recogida ? `${c.recogida}${c.hora_recogida ? " · " + hora(c.hora_recogida) : ""}` : "") : ""}
       ${c.transporte ? fila("Drop off", c.dejada) : ""}
+      ${c.transporte ? "" : fila("Llegada", c.como_llega)}${fila("Reservó", c.agente)}
     </dl>
     <table class="tabla sol-tabla">
       <thead><tr><th>Participantes</th><th class="num">Neto por persona</th><th class="num">Subtotal</th></tr></thead>
@@ -168,11 +169,13 @@ function textoWhatsApp(s, aviso = "") {
     c.no_facturar ? "*** NO FACTURAR ***" : "",
     `Solicitud ${s.codigo}${s.version > 1 ? ` (versión ${s.version})` : ""} · The House of Tours`,
     `${c.servicio} · ${fechaLarga(c.fecha)}${c.hora_inicio ? " · " + hora(c.hora_inicio) : ""}`,
+    !c.transporte && c.como_llega ? `Llegada: ${c.como_llega}` : null,
+    c.agente ? `Reservó: ${c.agente}` : null,
     `${part}${Number(c.total) ? ` · Total neto ${usdP(c.total)}${Number(c.total_iva) ? ` (${usdP(c.total - c.total_iva)} + IVA ${usdP(c.total_iva)})` : ""}` : ""}`,
     "",
     "Para confirmar, revisar o indicar que no hay disponibilidad, ingrese al enlace:",
     enlaceProveedor(s)
-  ].filter((x, i) => i > 1 || x).join("\n");
+  ].filter((x, i) => x !== null && (i > 1 || x)).join("\n");
 }
 const enlaceWhatsApp = (numero, texto) => `https://wa.me/${String(numero || "").replace(/\D/g, "")}?text=${encodeURIComponent(texto)}`;
 
@@ -339,7 +342,7 @@ function htmlFilaSolicitud(a, c) {
 // ---------- Editar una solicitud ----------
 // Los cambios se guardan en el servicio de la reserva (una sola fuente de datos) y luego la solicitud
 // se actualiza: sin enviar → se refresca; ya enviada → MODIFICACIÓN (nueva versión). Todo queda en la bitácora.
-const llevaTransporteSol = (a) => a.transporte_modo === "incluido" || (a.transporte_modo === "opcional" && a.transporte_respuesta === "si");
+const llevaTransporteSol = (a) => llevaTransporte(a);
 function htmlEditarSolicitud(s, a) {
   const campo = (etq, attr, valor, tipo = "text") => `<label>${etq} <input type="${tipo}" data-ed="${attr}" value="${escapar(valor ?? "")}"${tipo === "number" ? ' min="0" step="0.01"' : ""}></label>`;
   const filas = a.participantes.filter((p) => p.cantidad > 0).map((p) => `

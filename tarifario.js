@@ -174,6 +174,11 @@ async function tarCargar() {
     return;
   }
   tar.operadores = op.data;
+  // Servicios de reservas confirmadas que esperan la orden de compra, por proveedor (para "Proveedores incompletos")
+  tar.esperando = new Map();
+  const esp = await db.from("actividades").select("operador_id, cotizaciones!inner(estado)")
+    .eq("estado_servicio", "por_solicitar").eq("cotizaciones.estado", "reserva");
+  if (!esp.error) esp.data.forEach((x) => tar.esperando.set(x.operador_id, (tar.esperando.get(x.operador_id) || 0) + 1));
   aj.data.forEach((a) => (tar.ajustes[a.clave] = Number(a.valor)));
   [tar.tarifas] = await Promise.all([tarLeerTarifas(tar.anio), tarLeerFichas(),
     typeof tarLeerCatalogoExtra === "function" ? tarLeerCatalogoExtra() : null]);
@@ -1052,6 +1057,7 @@ function tarHtmlOperadores() {
         <button type="button" class="btn primario" data-tar="nuevo-operador">Nuevo operador</button>
       </div>
       <p class="nota">Aquí guardas el contacto y las políticas de cada operador (cancelación, pagos, edades). Los operadores también se crean solos al importar un Excel. Es la lista única de proveedores: el resto del sistema la toma de aquí.</p>
+      ${tarHtmlIncompletos()}
       ${tar.operadores.length ? `
         <div class="tabla-scroll">
           <table class="tabla">
@@ -1073,6 +1079,41 @@ function tarHtmlOperadores() {
           </table>
         </div>` : `<p class="nota">Todavía no hay operadores.</p>`}
     </div>`;
+}
+
+// Proveedores a los que les falta algo para recibir órdenes de compra (los completa un administrador)
+function tarFaltasOperador(o) {
+  const f = [];
+  if (o.acepta_cash == null) f.push("¿acepta Cash?");
+  if (!o.correo_reservas && !o.whatsapp) f.push("WhatsApp o correo de reservas");
+  else if (o.medio_preferido === "whatsapp" && !o.whatsapp) f.push("WhatsApp (es su medio preferido)");
+  else if (o.medio_preferido !== "whatsapp" && !o.correo_reservas) f.push("correo (es su medio preferido)");
+  return f;
+}
+function tarHtmlIncompletos() {
+  const cuenta = (id) => tar.tarifas.filter((t) => t.operador_id === id).length;
+  const esperan = (o) => (o.operador_id && tar.esperando?.get(o.operador_id)) || 0;
+  const lista = tar.operadores.map((o) => ({ o, f: tarFaltasOperador(o), e: esperan(o), n: cuenta(o.id) }))
+    .filter((x) => x.f.length)
+    .sort((a, b) => b.e - a.e || b.n - a.n || a.o.nombre.localeCompare(b.o.nombre));
+  if (!lista.length) return `<p class="nota">✓ Todos los proveedores tienen sus datos para recibir órdenes de compra.</p>`;
+  return `
+    <details class="tar-incompletos" ${lista.some((x) => x.e) ? "open" : ""}>
+      <summary><strong>Proveedores incompletos: ${lista.length}</strong> <span class="nota">· no pueden recibir órdenes de compra hasta completarlos${lista.some((x) => x.e) ? ` · ${lista.filter((x) => x.e).length} con reservas esperando` : ""}</span></summary>
+      <div class="tabla-scroll">
+        <table class="tabla">
+          <thead><tr><th>Proveedor</th><th>Le falta</th><th class="num">Reservas esperando</th><th class="num">Tarifas ${tar.anio}</th><th></th></tr></thead>
+          <tbody>${lista.map((x) => `
+            <tr>
+              <td><strong>${escapar(x.o.nombre)}</strong></td>
+              <td>${escapar(x.f.join(" · "))}</td>
+              <td class="num">${x.e ? `<strong class="aviso-texto">${x.e}</strong>` : "0"}</td>
+              <td class="num">${x.n}</td>
+              <td><button type="button" class="btn chico" data-tar="editar-operador" data-id="${x.o.id}">Completar</button></td>
+            </tr>`).join("")}</tbody>
+        </table>
+      </div>
+    </details>`;
 }
 
 function tarHtmlFormOperador() {

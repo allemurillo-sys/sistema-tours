@@ -134,9 +134,10 @@ const transporteCobrado = (a) =>
   a.transporte_modo === "opcional" && a.transporte_respuesta === "si" ? Number(a.transporte_costo) || 0 : 0;
 const transportePendiente = (a) => a.transporte_modo === "opcional" && !a.transporte_respuesta;
 const subtotal = (a) => subtotalPersonas(a) + transporteCobrado(a);
-const transporteNetoAplicado = (a) =>
-  a.transporte_modo === "incluido" || (a.transporte_modo === "opcional" && a.transporte_respuesta === "si")
-    ? Number(a.transporte_neto) || 0 : 0;
+// ¿El servicio lleva transporte? Incluido: sí, salvo que el cliente diga que no. Opcional: solo si dice que sí.
+const llevaTransporte = (a) =>
+  (a.transporte_modo === "incluido" && a.transporte_respuesta !== "no") || (a.transporte_modo === "opcional" && a.transporte_respuesta === "si");
+const transporteNetoAplicado = (a) => (llevaTransporte(a) ? Number(a.transporte_neto) || 0 : 0);
 const costoNeto = (a) =>
   a.participantes.reduce((s, p) => s + p.cantidad * (p.neto_unitario || 0), 0) + transporteNetoAplicado(a);
 const nombreOperador = (id) => app.operadores.find((o) => o.id === Number(id))?.nombre ?? "";
@@ -605,6 +606,7 @@ function normalizarActividad(a) {
     voucher_habilitado: !!a.voucher_habilitado,
     voucher_habilitado_en: a.voucher_habilitado_en ?? null,
     notas_proveedor: a.notas_proveedor ?? "",
+    como_llega: a.como_llega ?? "",
     estado_servicio: a.estado_servicio || "por_solicitar",
     forma_pago: a.forma_pago || "prepago",
     pago_limite: a.pago_limite ?? "",
@@ -806,7 +808,7 @@ function htmlCliente(c) {
           <label>Hasta <input id="cliFin" type="date" value="${c.fecha_fin}"></label>
         </div>
         <div class="fila">
-          <label>Hospedaje
+          <label>Propiedad
             <select id="cliPropiedad">
               ${opciones}
               <option value="otro" ${c.propiedad_id ? "" : "selected"}>Otro lugar</option>
@@ -835,7 +837,7 @@ function htmlCliente(c) {
       <dl class="datos-cliente">
         <div><dt>Correo</dt><dd>${c.correo ? `<a href="mailto:${escapar(c.correo)}">${escapar(c.correo)}</a>` : `<span class="nota">Sin correo</span>`}</dd></div>
         <div><dt>Teléfono</dt><dd>${escapar(c.telefono)}</dd></div>
-        <div><dt>Hospedaje</dt><dd>${escapar(nombrePropiedad(c)) || "Sin indicar"}${c.propiedad_id ? "" : " (otro lugar)"}</dd></div>
+        <div><dt>Propiedad</dt><dd>${escapar(nombrePropiedad(c)) || "Sin indicar"}${c.propiedad_id ? "" : " (otro lugar)"}</dd></div>
         <div><dt>Fechas del viaje</dt><dd>${fecha(c.fecha_inicio)} al ${fecha(c.fecha_fin, { day: "numeric", month: "short", year: "numeric" })}</dd></div>
         <div><dt>Personas</dt><dd>${personas(c)}</dd></div>
         <div><dt>Idioma del cliente</dt><dd>${bloqueado
@@ -1103,7 +1105,24 @@ function htmlTransporte(a) {
     .map(([k, v]) => `<option value="${k}" ${k === modo ? "selected" : ""}>${v}</option>`).join("");
 
   let campos = "";
-  if (modo !== "sin_transporte") {
+  const respuesta = (texto) => `
+        <label class="ancho">${texto}
+          <select data-campo="transporte_respuesta">
+            <option value="" ${!a.transporte_respuesta ? "selected" : ""}>Todavía no ha dicho</option>
+            <option value="si" ${a.transporte_respuesta === "si" ? "selected" : ""}>Sí lo requiere</option>
+            <option value="no" ${a.transporte_respuesta === "no" ? "selected" : ""}>No lo requiere: llega por su cuenta</option>
+          </select>
+        </label>`;
+  if (modo === "incluido") campos += `<div class="trans-campos">${respuesta("¿El cliente requiere el transporte?")}</div>`;
+  if (modo === "opcional") {
+    campos += `
+      <div class="trans-campos">
+        <label>Costo del transporte para el cliente (total) <input data-campo="transporte_costo" type="number" min="0" step="0.01" value="${a.transporte_costo}">
+          <span class="horarios-nota">Deja 0 si es gratis.</span></label>
+        ${respuesta("¿El cliente lo requiere?")}
+      </div>`;
+  }
+  if (modo !== "sin_transporte" && a.transporte_respuesta !== "no") {
     campos += `
       <div class="trans-campos">
         <label class="ancho">¿Dónde lo recogen? <input data-campo="lugar_recogida" type="text" value="${escapar(a.lugar_recogida)}"></label>
@@ -1111,19 +1130,11 @@ function htmlTransporte(a) {
         <label class="ancho">¿Dónde lo dejan? <input data-campo="lugar_dejada" type="text" value="${escapar(a.lugar_dejada)}"></label>
       </div>`;
   }
-  if (modo === "opcional") {
+  if (modo === "sin_transporte" || a.transporte_respuesta === "no") {
     campos += `
       <div class="trans-campos">
-        <label>Costo del transporte para el cliente (total) <input data-campo="transporte_costo" type="number" min="0" step="0.01" value="${a.transporte_costo}">
-          <span class="horarios-nota">Deja 0 si es gratis.</span></label>
-        <label class="ancho">¿El cliente lo quiere?
-          <select data-campo="transporte_respuesta">
-            <option value="" ${!a.transporte_respuesta ? "selected" : ""}>Todavía no ha dicho</option>
-            <option value="si" ${a.transporte_respuesta === "si" ? "selected" : ""}>Sí lo quiere</option>
-            <option value="no" ${a.transporte_respuesta === "no" ? "selected" : ""}>No lo quiere</option>
-          </select>
-          <span class="horarios-nota">El cliente también puede elegirlo en su enlace. Si te responde por otro medio, anótalo aquí.</span>
-        </label>
+        <label class="ancho">¿Cómo llega? <input data-campo="como_llega" type="text" value="${escapar(a.como_llega || "")}" placeholder="Ej.: por su cuenta, carro propio">
+          <span class="horarios-nota">Sale en la orden de compra del proveedor.</span></label>
       </div>`;
   }
   if (modo !== "sin_transporte" && puede("ver_utilidad")) {
@@ -1239,7 +1250,7 @@ function htmlEnvio(c) {
       <div class="enlace-cliente">
         <input type="text" readonly value="${escapar(link)}" aria-label="Enlace para el cliente">
         <button type="button" class="btn" data-accion="copiar-enlace">Copiar enlace</button>
-        <a class="btn" href="${wa}" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+        ${c.telefono ? `<a class="btn" href="${wa}" target="_blank" rel="noopener">Enviar por WhatsApp</a>` : ""}
         ${c.correo ? `<a class="btn" href="${mail}">Enviar por correo</a>` : ""}
       </div>
       <p class="nota">Los mensajes salen en ${NOMBRE_IDIOMA[c.idioma]?.toLowerCase() ?? "español"}.</p>`;
@@ -1445,7 +1456,7 @@ function htmlCompartirReserva(c) {
       </div>
       <div class="sec-botones">
         ${c.correo ? `<a class="btn" href="${correo}">Enviar por correo</a>` : ""}
-        <a class="btn" href="${whatsapp}" target="_blank" rel="noopener">Enviar por WhatsApp</a>
+        ${c.telefono ? `<a class="btn" href="${whatsapp}" target="_blank" rel="noopener">Enviar por WhatsApp</a>` : ""}
       </div>
       <p class="nota">Los mensajes salen en ${NOMBRE_IDIOMA[c.idioma]?.toLowerCase() ?? "español"}. "Copiar mensaje completo" copia el saludo, el enlace y la despedida para pegarlos en Outlook u otro programa. "Enviar por correo" abre tu programa de correo predeterminado.</p>
     </section>`;
@@ -1551,6 +1562,7 @@ function leerTarjeta(card) {
     operador_id: v("operador_id") ? Number(v("operador_id")) : null,
     notas: v("notas"),
     notas_proveedor: v("notas_proveedor"),
+    como_llega: v("como_llega"),
     forma_pago: v("forma_pago") || "prepago",
     pago_limite: v("pago_limite"),
     pago_cliente: v("pago_cliente") || "",
@@ -1644,6 +1656,7 @@ function nuevaActividad(servicioId = null, fechaActividad = "") {
     voucher_habilitado: false,
     voucher_habilitado_en: null,
     notas_proveedor: "",
+    como_llega: "",
     estado_servicio: "por_solicitar",
     forma_pago: "prepago",
     pago_limite: "",
@@ -1685,6 +1698,7 @@ async function guardarTodo(btn) {
           operador_id: a.operador_id || null,
           notas: a.notas || null,
           notas_proveedor: a.notas_proveedor?.trim() || null,
+          como_llega: a.como_llega?.trim() || null,
           forma_pago: a.forma_pago || "prepago",
           pago_limite: a.forma_pago === "oficina" && a.pago_limite ? a.pago_limite : null,
           tarifa_tipo: a.tarifa_tipo || "manual",
@@ -1832,7 +1846,7 @@ $("detalleContenido").addEventListener("change", async (e) => {
     return;
   }
 
-  if (e.target.dataset.campo === "transporte_modo") {
+  if (e.target.dataset.campo === "transporte_modo" || e.target.dataset.campo === "transporte_respuesta") {
     const a = leerTarjeta(card);
     a._pendiente = true;
     app.actual.actividades[idx] = a;
@@ -2257,10 +2271,10 @@ $("detalleContenido").addEventListener("click", async (e) => {
         ninos: Math.max(0, parseInt($("cliNinos").value, 10) || 0),
         menores: Math.max(0, parseInt($("cliMenores").value, 10) || 0)
       };
-      if (!datos.nombre || !datos.apellido || !datos.telefono || (!datos.correo && (c.origen || "web") === "web")) {
+      if (!datos.nombre || !datos.apellido || (!datos.telefono && !datos.correo) || (!datos.correo && (c.origen || "web") === "web")) {
         return avisar((c.origen || "web") === "web"
           ? "Nombre, apellido, correo y teléfono son obligatorios."
-          : "Nombre, apellido y teléfono son obligatorios.", "error");
+          : "Nombre, apellido y el teléfono o el correo (al menos uno) son obligatorios.", "error");
       }
       if (datos.correo && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.correo)) return avisar("El correo no es válido.", "error");
       if (!datos.fecha_inicio || !datos.fecha_fin || datos.fecha_fin < datos.fecha_inicio) {
@@ -2328,7 +2342,7 @@ function imprimirDetalle() {
       <div><dt>Cliente</dt><dd>${escapar(nombreCompleto(c))}</dd></div>
       <div><dt>Correo</dt><dd>${escapar(c.correo)}</dd></div>
       <div><dt>Teléfono</dt><dd>${escapar(c.telefono)}</dd></div>
-      <div><dt>Hospedaje</dt><dd>${escapar(nombrePropiedad(c))}</dd></div>
+      <div><dt>Propiedad</dt><dd>${escapar(nombrePropiedad(c))}</dd></div>
       <div><dt>Fechas</dt><dd>${fecha(c.fecha_inicio)} al ${fecha(c.fecha_fin, { day: "numeric", month: "short", year: "numeric" })}</dd></div>
       <div><dt>Personas</dt><dd>${personas(c)}</dd></div>
     </dl>
