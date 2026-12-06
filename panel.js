@@ -1297,6 +1297,15 @@ function htmlCajaCobro(tipo, acts) {
   const lista = acts.map((a) => `
     <label class="check-linea chico"><input type="checkbox" data-cobro-act="${tipo}" value="${a.id}" ${cobro[tipo].has(a.id) ? "checked" : ""}>
       ${escapar(nombreServ(a))} · ${fecha(a.fecha, { day: "numeric", month: "short" })} · ${dinero(saldoServicio(a))}</label>`).join("");
+  if (tipo === "cash" && typeof caja !== "undefined" && !caja.actual) {
+    return `
+      <div class="cb-caja" data-caja-cerrada>
+        <div class="cb-cab"><strong>Efectivo</strong><span>Por cobrar <strong>${dinero(due)}</strong></span></div>
+        <div class="cb-lista">${lista}</div>
+        <p class="cb-falta">Abre tu caja para cobrar en efectivo.</p>
+        <div><button type="button" class="btn chico primario" data-accion="abrir-caja">Abrir caja</button></div>
+      </div>`;
+  }
   if (tipo === "cash") {
     const tc = app.actual.tcVenta;
     return `
@@ -2267,6 +2276,10 @@ $("detalleContenido").addEventListener("click", async (e) => {
       });
       break;
     }
+
+    case "abrir-caja":
+      if (typeof abrirVentanaCaja === "function") abrirVentanaCaja();
+      break;
 
     case "sin-pago": {
       if (!$("cbResponsable")?.checked) return avisar("Marca la casilla: quedas como responsable si el proveedor cobra el servicio.", "error");

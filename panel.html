@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="tarifario.css?v=28">
   <link rel="stylesheet" href="chat.css?v=1">
   <link rel="stylesheet" href="staff.css?v=18">
-  <link rel="stylesheet" href="reserva-vista.css?v=6">
+  <link rel="stylesheet" href="reserva-vista.css?v=7">
   <link rel="stylesheet" href="escritorio.css?v=5">
   <link rel="stylesheet" href="movil.css?v=9">
   <link rel="stylesheet" href="notificaciones.css?v=1">
@@ -69,6 +69,7 @@
           </div>
         </div>
         <button type="button" class="menu-btn" data-vista="staff" data-staff-tab="horarios" id="btnMenuHorarios">Horarios</button>
+        <button type="button" class="menu-btn" id="btnMenuCaja" hidden>Caja <span id="cajaMenuEstado" class="menu-cuenta caja-abierta" hidden>abierta</span></button>
         <button type="button" class="menu-btn" data-vista="chat" id="btnMenuChat">Chat <span id="chatMenuCuenta" class="menu-cuenta" hidden></span></button>
         <div class="menu-grupo" id="grupoAdmin">
           <button type="button" class="menu-btn menu-grupo-btn" aria-expanded="false" aria-controls="despAdmin">Administración <span id="grupoAdminCuenta" class="menu-cuenta" hidden></span><svg class="menu-flecha" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -204,6 +205,12 @@
   </div>
 
   <!-- ================= NUEVA RESERVA MANUAL (cliente directo) ================= -->
+  <div id="caja" class="detalle-fondo" hidden>
+    <section class="detalle caja-ventana" role="dialog" aria-modal="true" aria-labelledby="cajaTitulo">
+      <div id="cajaContenido"></div>
+    </section>
+  </div>
+
   <div id="manual" class="detalle-fondo" hidden>
     <section class="detalle" role="dialog" aria-modal="true" aria-labelledby="manualTitulo">
       <div id="manualContenido"></div>
@@ -224,7 +231,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js?v=16"></script>
-  <script src="panel.js?v=39"></script>
+  <script src="panel.js?v=40"></script>
   <script src="mantenimiento.js?v=26"></script>
   <script src="calendario.js?v=15"></script>
   <script src="finanzas.js?v=3"></script>
@@ -237,6 +244,7 @@
   <script src="tarifario-servicios.js?v=4"></script>
   <script src="tarifario-catalogo.js?v=4"></script>
   <script src="reserva-manual.js?v=9"></script>
+  <script src="caja.js?v=1"></script>
   <script src="chat.js?v=3"></script>
   <script src="notificaciones.js?v=1"></script>
   <script src="staff.js?v=14"></script>

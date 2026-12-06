@@ -233,3 +233,15 @@
 .cb-recibo.anulado > div, .cb-recibo.anulado > .num { opacity: .6; text-decoration: line-through; }
 .cb-ancho { grid-column: 1 / -1; }
 .cb-g .cb-l { min-width: 0; }
+
+/* ===== Caja por turno (etapa 3) ===== */
+.caja-ventana .mn { max-width: 1000px; }
+.cj-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 10px; align-items: end; }
+.cj-nota { grid-column: span 2; }
+.cj-tabla td, .cj-tabla th { padding: 5px 8px; font-size: 13px; }
+.cj-tabla input { width: 110px; height: 30px; text-align: right; font: inherit; border: 1px solid #C3CFCA; border-radius: 6px; padding: 2px 6px; }
+.cj-dif { color: #8A3B12; font-weight: 700; }
+.cj-ok { color: #1F4F38; font-weight: 700; }
+.cj-anulado td { text-decoration: line-through; opacity: .6; }
+.menu-cuenta.caja-abierta { background: #2F6E4F; color: #fff; }
+#caja { z-index: 65; }
