@@ -634,6 +634,10 @@ async function cargarDetalle(id) {
     db.from("mensajes").select("*").eq("cotizacion_id", id).order("id"),
     db.from("solicitudes_proveedor").select("*").eq("cotizacion_id", id).order("id")
   ]);
+  const [rc, tc] = await Promise.all([
+    db.from("recibos").select("*").eq("cotizacion_id", id).order("id"),
+    db.rpc("tipo_cambio_venta")
+  ]);
   const error = c.error || s.error || a.error || p.error || b.error;
   if (error) { fallo(error, "No se pudo abrir la cotización."); return false; }
 
@@ -641,7 +645,10 @@ async function cargarDetalle(id) {
     cot: c.data,
     solicitudes: s.data,
     actividades: a.data.map(normalizarActividad),
-    pagos: p.data,
+    pagos: p.data.filter((x) => !x.anulado_en),   // los anulados no cuentan en el saldo
+    pagosTodos: p.data,
+    recibos: rc.error ? [] : rc.data,
+    tcVenta: tc.error ? null : Number(tc.data) || null,
     bitacora: b.data,
     mensajes: m.error ? [] : m.data,   // correos y preguntas al cliente (etapa 6)
     solicitudesP: sp.error ? [] : sp.data, // solicitudes al proveedor P00001… (etapa 8)
@@ -1212,7 +1219,7 @@ function pintarTotales() {
   let h = `<div class="totales-caja"><div class="fila-total grande"><span>Total</span><strong>${dinero(total)}</strong></div>`;
   if (c.estado === "reserva" || c.estado === "finalizado") {
     h += `
-      <div class="fila-total"><span>Prepago solicitado</span><span>${dinero(prepago)}</span></div>
+      ${prepago ? `<div class="fila-total"><span>Prepago solicitado</span><span>${dinero(prepago)}</span></div>` : ""}
       <div class="fila-total"><span>Pagado</span><span>${dinero(pagado)}</span></div>
       <div class="fila-total balance"><span>Balance</span><strong>${dinero(total - pagado)}</strong></div>`;
     if (prepago > pagado) h += `<p class="nota">Falta recibir ${dinero(prepago - pagado)} del prepago.</p>`;
@@ -1271,51 +1278,148 @@ function htmlEnvio(c) {
     </section>`;
 }
 
-function htmlPagos(c, editable) {
-  const pagos = app.actual.pagos;
-  const filas = pagos.map((p) => `
-    <tr>
-      <td>${fecha(p.fecha, { day: "numeric", month: "short", year: "numeric" })}</td>
-      <td>${escapar(p.metodo ?? "")}</td>
-      <td>${escapar(p.referencia ?? "")}</td>
-      <td class="num">${dinero(p.monto)}</td>
-      ${editable ? `<td><button type="button" class="enlace peligro" data-accion="eliminar-pago" data-id="${p.id}">Eliminar</button></td>` : ""}
-    </tr>`).join("");
+// ===== Pagos (rediseño dic 2026): cobro en efectivo (USD/CRC, vuelto) o tarjeta/transferencia/SINPE,
+// recibo RC-AA-00001, reservar sin pago (responsable) y anular (solo administrador) =====
+const cobro = { cash: null, tc: null };   // servicios marcados en cada caja (Set de ids) mientras se cobra
+const montoCRC = (n) => "₡" + Math.round(Number(n) || 0).toLocaleString("es-CR");
+const nombreServ = (a) => servicioPorId(a.servicio_id)?.nombre ?? "Servicio";
 
-  return `
-    <section class="det-seccion" id="secPagos">
-      <h3>Pagos</h3>
-      ${editable ? `
-        <div class="fila-form">
-          <label>Prepago a solicitar <input id="prepago" type="number" min="0" step="0.01" value="${Number(c.prepago_solicitado) || 0}"></label>
-          <span class="nota">Se guarda solo al cambiarlo.</span>
-        </div>` : ""}
-      ${pagos.length ? `
-        <div class="tabla-scroll">
-          <table class="tabla">
-            <thead><tr><th>Fecha</th><th>Método</th><th>Referencia</th><th class="num">Monto</th>${editable ? "<th></th>" : ""}</tr></thead>
-            <tbody>${filas}</tbody>
-          </table>
-        </div>` : `<p class="nota">Todavía no hay pagos registrados.</p>`}
-      ${htmlPagosPorServicio()}
-      ${editable ? `
-        <h4>Registrar un pago</h4>
-        ${htmlAplicarPago()}
-        <div class="fila-form">
-          <label>Monto <input id="pagoMonto" type="number" min="0" step="0.01"></label>
-          <label>Fecha <input id="pagoFecha" type="date" value="${aTexto(new Date())}"></label>
-          <label>Método
-            <select id="pagoMetodo">${METODOS_PAGO.map((m) => `<option>${m}</option>`).join("")}</select>
-          </label>
-          <label>Referencia <input id="pagoReferencia" type="text" placeholder="Número de comprobante"></label>
-          <button type="button" class="btn primario" data-accion="registrar-pago">Registrar pago</button>
+function serviciosPorCobrar(tipo) {
+  return app.actual.actividades.filter((a) => a.id && a.servicio_id && a.estado_servicio !== "cancelado"
+    && a.pago_cliente === tipo && saldoServicio(a) > 0.005).slice().sort(ordenActividad);
+}
+
+function htmlCajaCobro(tipo, acts) {
+  if (!acts.length) return "";
+  if (!cobro[tipo]) cobro[tipo] = new Set(acts.map((a) => a.id));
+  const marcados = acts.filter((a) => cobro[tipo].has(a.id));
+  const due = Math.round(marcados.reduce((s, a) => s + saldoServicio(a), 0) * 100) / 100;
+  const lista = acts.map((a) => `
+    <label class="check-linea chico"><input type="checkbox" data-cobro-act="${tipo}" value="${a.id}" ${cobro[tipo].has(a.id) ? "checked" : ""}>
+      ${escapar(nombreServ(a))} · ${fecha(a.fecha, { day: "numeric", month: "short" })} · ${dinero(saldoServicio(a))}</label>`).join("");
+  if (tipo === "cash") {
+    const tc = app.actual.tcVenta;
+    return `
+      <div class="cb-caja" data-caja="cash" data-due="${due}">
+        <div class="cb-cab"><strong>Efectivo</strong><span>Por cobrar <strong data-cb="due">${dinero(due)}</strong></span></div>
+        <div class="cb-lista">${lista}</div>
+        <p class="nota">Servicios Cash: se pagan completos en efectivo, en dólares, colones o ambos.</p>
+        <div class="cb-g">
+          <label>Recibe USD<input type="number" min="0" step="0.01" data-cb="usd" placeholder="0.00"></label>
+          <label>Recibe CRC<input type="number" min="0" step="1" data-cb="crc" placeholder="0"></label>
+          <label>Tipo de cambio (venta)<input value="${tc ? "₡" + tc : "Sin dato"}" readonly class="cb-ro"></label>
+          <label>Total recibido<input data-cb="recibido" value="$0.00" readonly class="cb-ro"></label>
+          <label>Vuelto<input data-cb="vuelto" value="—" readonly class="cb-ro"></label>
+          <span class="cb-l">Vuelto en<span class="mn-seg"><button type="button" class="on" data-cb-vm="USD">USD</button><button type="button" data-cb-vm="CRC">CRC</button></span></span>
         </div>
-        ${saldoActual() > 0.005 ? `
-        <div class="fila-form cobrar-todo">
-          <button type="button" class="btn primario" data-accion="cobrar-todo">Cobrar todo ahora (${dinero(saldoActual())})</button>
-          <span class="nota">Registra el saldo completo con el método y la referencia de arriba y lo reparte entre los servicios.</span>
-        </div>` : ""}` : ""}
+        <p class="cb-falta" data-cb="falta" hidden></p>
+      </div>`;
+  }
+  return `
+    <div class="cb-caja" data-caja="tc" data-due="${due}">
+      <div class="cb-cab"><strong>Tarjeta, transferencia o SINPE</strong><span>Por cobrar <strong data-cb="due">${dinero(due)}</strong></span></div>
+      <div class="cb-lista">${lista}</div>
+      <div class="cb-g">
+        <span class="cb-l cb-ancho">Método<span class="mn-seg"><button type="button" class="on" data-cb-met="Tarjeta">Tarjeta</button><button type="button" data-cb-met="Transferencia">Transferencia</button><button type="button" data-cb-met="SINPE Móvil">SINPE Móvil</button></span></span>
+        <label>N.º de autorización o comprobante<input data-cb="ref" autocomplete="off" placeholder="Del datáfono o del comprobante (nunca el n.º de la tarjeta)"></label>
+      </div>
+    </div>`;
+}
+
+function htmlRecibos() {
+  const recibos = app.actual.recibos || [];
+  const sueltos = (app.actual.pagosTodos || []).filter((p) => !p.recibo_id);
+  if (!recibos.length && !sueltos.length) return `<p class="nota">Todavía no hay pagos registrados.</p>`;
+  const admin = app.yo?.rol === "administrador";
+  const filaRecibo = (r) => {
+    const anulado = !!r.anulado_en;
+    const pago = (app.actual.pagosTodos || []).find((p) => p.recibo_id === r.id);
+    return `
+      <li class="cb-recibo${anulado ? " anulado" : ""}">
+        <div><strong>${escapar(r.numero)}</strong> ${anulado ? `<span class="rv-chip falta">ANULADO</span>` : ""}
+          <small>${fechaHora(r.creado_en)} · cobró ${escapar(nombrePerfil(r.cobrado_por) || "—")}</small>
+          <small>${escapar(textoRecibo(r))}</small>
+          ${anulado ? `<small>Anulado por ${escapar(nombrePerfil(r.anulado_por) || "—")} · ${escapar(r.anulado_motivo || "")}</small>` : ""}</div>
+        <strong class="num">${dinero(r.total_usd)}</strong>
+        <span class="sec-botones">
+          <button type="button" class="btn chico" data-accion="recibo-imprimir" data-id="${r.id}">Imprimir</button>
+          ${!anulado && app.actual.cot.telefono ? `<button type="button" class="btn chico" data-accion="recibo-whatsapp" data-id="${r.id}">WhatsApp</button>` : ""}
+          ${!anulado && app.actual.cot.correo ? `<button type="button" class="btn chico" data-accion="recibo-correo" data-id="${r.id}">Correo</button>` : ""}
+          ${!anulado && admin && pago ? `<button type="button" class="enlace peligro" data-accion="anular-pago" data-id="${pago.id}">Anular</button>` : ""}
+        </span>
+      </li>`;
+  };
+  const filaSuelto = (p) => `
+      <li class="cb-recibo${p.anulado_en ? " anulado" : ""}">
+        <div><strong>Pago anterior</strong> ${p.anulado_en ? `<span class="rv-chip falta">ANULADO</span>` : ""}
+          <small>${fecha(p.fecha, { day: "numeric", month: "short", year: "numeric" })} · ${escapar(p.metodo || "")}${p.referencia ? " · " + escapar(p.referencia) : ""}</small></div>
+        <strong class="num">${dinero(p.monto)}</strong>
+        <span class="sec-botones">${!p.anulado_en && admin ? `<button type="button" class="enlace peligro" data-accion="anular-pago" data-id="${p.id}">Anular</button>` : ""}</span>
+      </li>`;
+  return `<ul class="cb-recibos">${recibos.slice().reverse().map(filaRecibo).join("")}${sueltos.map(filaSuelto).join("")}</ul>`;
+}
+
+function textoRecibo(r) {
+  const d = r.detalle || {};
+  const partes = [];
+  if (d.efectivo) {
+    const e = d.efectivo;
+    let t = `Efectivo ${dinero(e.monto)}`;
+    if (Number(e.usd)) t += ` · recibió ${dinero(e.usd)}`;
+    if (Number(e.crc)) t += ` · recibió ${montoCRC(e.crc)} (TC ₡${e.tipo_cambio})`;
+    if (Number(e.vuelto)) t += ` · vuelto ${e.vuelto_moneda === "CRC" ? montoCRC(e.vuelto) : dinero(e.vuelto)}`;
+    partes.push(t);
+  }
+  if (d.tarjeta) partes.push(`${d.tarjeta.metodo} ${dinero(d.tarjeta.monto)} · ref. ${d.tarjeta.referencia}`);
+  return partes.join(" · ");
+}
+
+function htmlPagos(c, editable) {
+  const total = app.actual.actividades.filter((a) => a.estado_servicio !== "cancelado").reduce((s, a) => s + subtotal(a), 0);
+  const saldo = saldoActual();
+  const sinForma = app.actual.actividades.filter((a) => a.id && a.servicio_id && a.estado_servicio !== "cancelado" && !a.pago_cliente && saldoServicio(a) > 0.005);
+  const cash = serviciosPorCobrar("cash"), tc = serviciosPorCobrar("tc");
+  const responsable = c.sin_pago_responsable ? nombrePerfil(c.sin_pago_responsable) : "";
+  let cobrar = "";
+  if (editable && saldo > 0.005) {
+    cobrar = `
+      ${htmlCajaCobro("cash", cash)}${htmlCajaCobro("tc", tc)}
+      ${sinForma.length ? `<p class="aviso">Sin forma de pago (TC o Cash): ${sinForma.map((a) => escapar(nombreServ(a))).join(", ")}. Elígela en el servicio para poder cobrarlo.</p>` : ""}
+      <div class="cb-acciones">
+        ${cash.length || tc.length ? `<button type="button" class="btn primario" data-accion="cobrar">Cobrar y generar recibo</button>` : ""}
+        ${!c.sin_pago_responsable ? `
+          <label class="check-linea chico cb-resp"><input type="checkbox" id="cbResponsable"> Reservar sin pago: quedo como responsable si el proveedor cobra el servicio</label>
+          <button type="button" class="btn" data-accion="sin-pago">Reservar sin pago</button>` : ""}
+      </div>`;
+  }
+  return `
+    <section class="det-seccion cb" id="secPagos">
+      <div class="sec-cabeza"><h3>Pagos</h3>
+        <span class="cb-resumen">Total ${dinero(total)} · Pagado ${dinero(total - saldo)} · <strong>${saldo > 0.005 ? "Saldo " + dinero(saldo) : "Pagado"}</strong></span></div>
+      ${responsable ? `<p class="aviso suave">Reservada sin pago · responsable: <strong>${escapar(responsable)}</strong> (${fechaHora(c.sin_pago_en)}).</p>` : ""}
+      ${htmlPagosPorServicio()}
+      ${cobrar}
+      <h4>Recibos</h4>
+      ${htmlRecibos()}
     </section>`;
+}
+
+// Cálculo en vivo de la caja de efectivo (recibido, vuelto y faltante)
+function refrescarCobro() {
+  const caja = document.querySelector('#secPagos [data-caja="cash"]');
+  if (!caja) return;
+  const due = Number(caja.dataset.due) || 0;
+  const usd = Math.max(0, parseFloat(caja.querySelector('[data-cb="usd"]').value) || 0);
+  const crc = Math.max(0, parseFloat(caja.querySelector('[data-cb="crc"]').value) || 0);
+  const tc = app.actual.tcVenta || 0;
+  const rec = Math.round((usd + (crc && tc ? crc / tc : 0)) * 100) / 100;
+  const vm = caja.querySelector("[data-cb-vm].on")?.dataset.cbVm || "USD";
+  caja.querySelector('[data-cb="recibido"]').value = dinero(rec);
+  const vuelto = Math.round((rec - due) * 100) / 100;
+  caja.querySelector('[data-cb="vuelto"]').value = rec && vuelto >= 0 ? (vm === "CRC" ? montoCRC(vuelto * tc) : dinero(vuelto)) : "—";
+  const falta = caja.querySelector('[data-cb="falta"]');
+  falta.hidden = !(rec > 0 && vuelto < -0.005);
+  falta.textContent = `Faltan ${dinero(-vuelto)}: los servicios en efectivo se pagan completos.`;
 }
 
 // Total, pagado y saldo de cada servicio
@@ -2125,62 +2229,92 @@ $("detalleContenido").addEventListener("click", async (e) => {
       });
       break;
 
-    case "guardar-prepago": {
-      const monto = Math.max(0, parseFloat($("prepago").value) || 0);
+    case "cobrar": {
+      const cobroDatos = {};
+      const cajaE = document.querySelector('#secPagos [data-caja="cash"]');
+      const cajaT = document.querySelector('#secPagos [data-caja="tc"]');
+      const ids = (tipo) => [...document.querySelectorAll(`[data-cobro-act="${tipo}"]:checked`)].map((x) => Number(x.value));
+      if (cajaE) {
+        const usd = parseFloat(cajaE.querySelector('[data-cb="usd"]').value) || 0;
+        const crc = parseFloat(cajaE.querySelector('[data-cb="crc"]').value) || 0;
+        if (usd > 0 || crc > 0) {
+          if (!ids("cash").length) return avisar("Marca los servicios que se pagan en efectivo.", "error");
+          cobroDatos.efectivo = { actividades: ids("cash"), usd, crc, vuelto_moneda: cajaE.querySelector("[data-cb-vm].on")?.dataset.cbVm || "USD" };
+        }
+      }
+      if (cajaT) {
+        const ref = cajaT.querySelector('[data-cb="ref"]').value.trim();
+        if (ref) {
+          if (!ids("tc").length) return avisar("Marca los servicios que se pagan con tarjeta.", "error");
+          cobroDatos.tarjeta = { actividades: ids("tc"), metodo: cajaT.querySelector("[data-cb-met].on")?.dataset.cbMet || "Tarjeta", referencia: ref };
+        }
+      }
+      if (!cobroDatos.efectivo && !cobroDatos.tarjeta) {
+        return avisar(cajaE && cajaT ? "Escribe lo que recibe en efectivo y/o el n.º de autorización de la tarjeta."
+          : cajaE ? "Escribe cuánto recibe en dólares o en colones." : "Escribe el número de autorización o de comprobante.", "error");
+      }
+      if (!(await guardarSiHayCambios())) return;
       await conBoton(btn, async () => {
-        const { error } = await db.from("cotizaciones").update({ prepago_solicitado: monto }).eq("id", c.id);
-        if (error) return fallo(error);
-        await registrar(c.id, "prepago solicitado", dinero(monto));
+        const { data, error } = await db.rpc("registrar_cobro", { p_cotizacion: c.id, p_cobro: cobroDatos });
+        if (error) return fallo(error, "No se pudo registrar el pago.");
+        cobro.cash = null; cobro.tc = null;
         await recargarDetalle();
-        avisar("Monto del prepago guardado.");
+        cargarTablero();
+        const e = data?.detalle?.efectivo;
+        const vuelto = e && Number(e.vuelto) ? ` Vuelto: ${e.vuelto_moneda === "CRC" ? montoCRC(e.vuelto) : dinero(e.vuelto)}.` : "";
+        avisar(`Pago registrado · recibo ${data.numero} por ${dinero(data.total)}.${vuelto}`);
+        document.querySelector("#secPagos .cb-recibos")?.scrollIntoView({ behavior: "smooth", block: "center" });
       });
       break;
     }
 
-    case "cobrar-todo": {
-      // Cliente en la oficina: se registra el saldo completo y se reparte entre todos los servicios
-      const saldo = saldoActual();
-      if (!(saldo > 0.005)) return avisar("Esta reserva no tiene saldo pendiente.");
-      if (!confirm(`¿Registrar un pago de ${dinero(saldo)} (${$("pagoMetodo").value}) por el saldo completo?`)) return;
-      $("pagoMonto").value = saldo;
-      document.querySelectorAll("[data-aplicar]:checked").forEach((x) => { x.checked = false; });
-    }
-    // falls through
-    case "registrar-pago": {
-      const monto = parseFloat($("pagoMonto").value);
-      if (!(monto > 0)) return avisar("Escribe un monto mayor que cero.", "error");
+    case "sin-pago": {
+      if (!$("cbResponsable")?.checked) return avisar("Marca la casilla: quedas como responsable si el proveedor cobra el servicio.", "error");
       await conBoton(btn, async () => {
-        const marcados = [...document.querySelectorAll("[data-aplicar]:checked")].map((x) => Number(x.dataset.aplicar));
-        const { data: pago, error } = await db.from("pagos").insert({
-          cotizacion_id: c.id,
-          monto,
-          fecha: $("pagoFecha").value || aTexto(new Date()),
-          metodo: $("pagoMetodo").value,
-          referencia: $("pagoReferencia").value.trim() || null
-        }).select("id").single();
-        if (error) return fallo(error);
-        const { data: rep, error: e2 } = await db.rpc("aplicar_pago", { p_pago: pago.id, p_actividades: marcados.length ? marcados : null });
-        if (e2) fallo(e2, "El pago se registró, pero no se pudo repartir entre los servicios.");
-        const nombres = marcados.map((id) => servicioPorId(app.actual.actividades.find((a) => a.id === id)?.servicio_id)?.nombre).filter(Boolean);
-        await registrar(c.id, "pago registrado", `${dinero(monto)} (${$("pagoMetodo").value})${nombres.length ? " · aplicado a: " + nombres.join(", ") : " · aplicado del servicio más próximo al más lejano"}`);
+        const { error } = await db.rpc("reservar_sin_pago", { p_cotizacion: c.id });
+        if (error) return fallo(error, "No se pudo registrar.");
         await recargarDetalle();
         cargarTablero();
-        const sinAsignar = Number(rep?.sin_asignar) || 0;
-        avisar(sinAsignar > 0.005 ? `Pago registrado. ${dinero(sinAsignar)} quedó sin asignar (supera lo que se debía).` : "Pago registrado.");
+        avisar("Reserva sin pago: quedaste como responsable (anotado en la bitácora).");
       });
       break;
     }
 
-    case "eliminar-pago":
-      if (!confirm("¿Eliminar este pago?")) return;
+    case "anular-pago": {
+      const motivo = prompt("Anular el pago (su recibo completo queda ANULADO y el monto deja de contar en el saldo).\n\nMotivo de la anulación:")?.trim();
+      if (!motivo) return;
       await conBoton(btn, async () => {
-        const { error } = await db.from("pagos").delete().eq("id", Number(btn.dataset.id));
-        if (error) return fallo(error);
-        await registrar(c.id, "pago eliminado");
+        const { data, error } = await db.rpc("anular_pago", { p_pago: Number(btn.dataset.id), p_motivo: motivo });
+        if (error) return fallo(error, "No se pudo anular.");
         await recargarDetalle();
         cargarTablero();
+        avisar(data?.recibo ? `Recibo ${data.recibo} anulado.` : "Pago anulado.");
       });
       break;
+    }
+
+    case "recibo-imprimir":
+    case "recibo-whatsapp":
+    case "recibo-correo": {
+      const r = (app.actual.recibos || []).find((x) => x.id === Number(btn.dataset.id));
+      if (!r) return;
+      if (btn.dataset.accion === "recibo-imprimir") return imprimirRecibo(r);
+      const texto = textoReciboCliente(r);
+      if (btn.dataset.accion === "recibo-whatsapp") {
+        window.open(`https://wa.me/${c.telefono.replace(/\D/g, "")}?text=${encodeURIComponent(texto)}`, "_blank", "noopener");
+        await registrar(c.id, "recibo enviado", `${r.numero} por WhatsApp`);
+        return;
+      }
+      await conBoton(btn, async () => {
+        const { data, error } = await db.functions.invoke("correo", { body: {
+          accion: "enviar", tipo: "mensaje", cotizacion_id: c.id, asunto: `Recibo de pago ${r.numero} · ${c.numero} | The House of Tours`,
+          texto, enlace: c.enviada_en ? enlaceCliente(c) : "" } });
+        if (error || data?.error) return avisar(data?.error || "No se pudo enviar el correo.", "error");
+        await registrar(c.id, "recibo enviado", `${r.numero} por correo a ${c.correo}`);
+        avisar(`Recibo enviado a ${c.correo}.`);
+      });
+      break;
+    }
 
     case "activar-enlace":
       await conBoton(btn, async () => {
@@ -2366,3 +2500,88 @@ db.auth.onAuthStateChange((evento) => {
   if (data.session) await entrar();
   else mostrarLogin();
 })();
+
+// =====================================================
+// RECIBO DE PAGO (comprobante, no es factura electrónica)
+// =====================================================
+let empresaDatos = null;
+async function cargarEmpresa() {
+  if (empresaDatos) return empresaDatos;
+  const { data } = await db.from("empresa").select("*").eq("id", 1).maybeSingle();
+  empresaDatos = data || {};
+  return empresaDatos;
+}
+
+function lineasRecibo(r) {
+  const d = r.detalle || {};
+  const ids = [...(d.efectivo?.actividades || []), ...(d.tarjeta?.actividades || [])].map(Number);
+  return app.actual.actividades.filter((a) => ids.includes(a.id)).sort(ordenActividad)
+    .map((a) => ({ a, forma: (d.efectivo?.actividades || []).map(Number).includes(a.id) ? "Efectivo" : d.tarjeta?.metodo }));
+}
+
+function textoReciboCliente(r) {
+  const c = app.actual.cot;
+  const lineas = lineasRecibo(r).map(({ a }) => `- ${nombreServ(a)} · ${fecha(a.fecha, { day: "numeric", month: "short", year: "numeric" })}${a.codigo_reserva ? ` · ${c.numero}-${a.codigo_reserva}` : ""}`);
+  return [
+    `Recibo de pago / Payment receipt ${r.numero}`,
+    `The House of Tours · Reserva ${c.numero}`,
+    `Cliente: ${c.nombre} ${c.apellido}`,
+    `Fecha: ${fechaHora(r.creado_en)}`,
+    "", ...lineas, "",
+    textoRecibo(r),
+    `Total pagado / Total paid: ${dinero(r.total_usd)}`,
+    `Saldo pendiente / Balance due: ${dinero(r.detalle?.saldo_despues ?? saldoActual())}`,
+    "", "Comprobante de pago, no es factura electrónica.",
+    c.enviada_en ? `Su reserva / Your booking: ${enlaceCliente(c)}` : ""
+  ].filter((x, i, arr) => x !== "" || (arr[i - 1] !== "")).join("\n");
+}
+
+async function imprimirRecibo(r) {
+  const emp = await cargarEmpresa();
+  const c = app.actual.cot;
+  const v = window.open("", "_blank");
+  if (!v) return avisar("El navegador bloqueó la ventana. Permite las ventanas emergentes para imprimir.", "error");
+  const filas = lineasRecibo(r).map(({ a, forma }) => `<tr><td>${escapar(nombreServ(a))}<br><small>${fecha(a.fecha, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}${a.codigo_reserva ? ` · ${escapar(c.numero)}-${escapar(a.codigo_reserva)}` : ""}</small></td><td>${escapar(forma || "")}</td><td class="n">${dinero(subtotal(a))}</td></tr>`).join("");
+  const pie = [emp.nombre_legal, emp.cedula && `Céd. ${emp.cedula}`, emp.direccion, emp.movil, emp.correo].filter(Boolean).map(escapar).join(" · ");
+  v.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${escapar(r.numero)}</title>
+    <style>body{font-family:Arial,sans-serif;color:#1d2a24;font-size:12px;margin:24px}h1{font-size:16px;margin:0}table{width:100%;border-collapse:collapse;margin:10px 0}
+    td,th{padding:5px 6px;border-bottom:1px solid #ddd;text-align:left}.n{text-align:right}.cab{display:flex;justify-content:space-between;border-bottom:2px solid #2f6e4f;padding-bottom:8px;margin-bottom:10px}
+    .anulado{color:#b3261e;font-weight:bold;font-size:18px;border:2px solid #b3261e;display:inline-block;padding:2px 10px;transform:rotate(-4deg)}small{color:#555}@page{size:letter;margin:14mm}</style></head><body>
+    <div class="cab"><div><h1>${escapar(emp.nombre_legal || "The House of Tours")}</h1><small>${pie}</small></div>
+      <div style="text-align:right"><small>RECIBO DE PAGO / PAYMENT RECEIPT</small><h1>${escapar(r.numero)}</h1><small>${fechaHora(r.creado_en)}</small></div></div>
+    ${r.anulado_en ? `<p class="anulado">ANULADO</p><p><small>${escapar(r.anulado_motivo || "")}</small></p>` : ""}
+    <p><strong>Cliente:</strong> ${escapar(c.nombre)} ${escapar(c.apellido)} · <strong>Reserva:</strong> ${escapar(c.numero)}</p>
+    <table><thead><tr><th>Servicio</th><th>Forma de pago</th><th class="n">Monto</th></tr></thead><tbody>${filas}</tbody></table>
+    <p>${escapar(textoRecibo(r))}</p>
+    <p style="font-size:14px"><strong>Total pagado: ${dinero(r.total_usd)}</strong> · Saldo pendiente: ${dinero(r.detalle?.saldo_despues ?? 0)}</p>
+    <p><small>Cobró: ${escapar(nombrePerfil(r.cobrado_por) || "")} · Comprobante de pago, no es factura electrónica.</small></p>
+    <script>window.onload=()=>window.print()<\/script></body></html>`);
+  v.document.close();
+}
+
+// Caja de cobro: marcar servicios, montos en vivo, vuelto y método
+$("detalleContenido").addEventListener("input", (e) => {
+  if (e.target.closest?.('#secPagos [data-caja="cash"]') && e.target.dataset.cb) { e.stopImmediatePropagation(); refrescarCobro(); }
+}, true);
+$("detalleContenido").addEventListener("change", (e) => {
+  const t = e.target;
+  if (t.dataset?.cb) { e.stopImmediatePropagation(); return; }
+  if (!t.dataset?.cobroAct) return;
+  e.stopImmediatePropagation();
+  const tipo = t.dataset.cobroAct;
+  if (!cobro[tipo]) cobro[tipo] = new Set();
+  if (t.checked) cobro[tipo].add(Number(t.value)); else cobro[tipo].delete(Number(t.value));
+  const caja = t.closest(".cb-caja");
+  const acts = serviciosPorCobrar(tipo);
+  const due = Math.round(acts.filter((a) => cobro[tipo].has(a.id)).reduce((s, a) => s + saldoServicio(a), 0) * 100) / 100;
+  caja.dataset.due = due;
+  caja.querySelector('[data-cb="due"]').textContent = dinero(due);
+  refrescarCobro();
+}, true);
+$("detalleContenido").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-cb-vm], [data-cb-met]");
+  if (!b) return;
+  b.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  refrescarCobro();
+});
+document.addEventListener("detalle-abierto", () => { cobro.cash = null; cobro.tc = null; });

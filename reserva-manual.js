@@ -597,8 +597,9 @@ async function crearManual(modo, boton) {
     }
     await recargarDetalle(false);
     cargarTablero();
-    document.querySelector("#secSolicitudes")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    avisar(`Reserva ${data.numero} confirmada. ${creadas} ${creadas === 1 ? "orden de compra creada" : "órdenes de compra creadas"}: envíalas a los proveedores.${pendientes ? ` ${pendientes} sin orden: su proveedor no tiene completos sus datos (avisa al administrador).` : ""}`, pendientes ? "error" : "ok");
+    // Siguiente paso: el pago (o reservar sin pago, quedando como responsable)
+    document.querySelector("#secPagos")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    avisar(`Reserva ${data.numero} confirmada · ${creadas} ${creadas === 1 ? "orden de compra creada" : "órdenes de compra creadas"}.${pendientes ? ` ${pendientes} sin orden: su proveedor no tiene completos sus datos (avisa al administrador).` : ""} Ahora registra el pago o "Reservar sin pago".`, pendientes ? "error" : "ok");
   });
 }
 

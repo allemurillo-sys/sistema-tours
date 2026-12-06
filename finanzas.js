@@ -52,7 +52,7 @@ async function finAbrir(recargar = false) {
       const [c, a, p, pp] = await Promise.all([
         finTodo(() => db.from("cotizaciones").select("id, numero, nombre, apellido, estado, colaborador_id, confirmada_en, reserva_confirmada_en, creado_en").in("estado", ["reserva", "finalizado", "cancelado"]).order("id")),
         finTodo(() => db.from("actividades").select("id, cotizacion_id, fecha, hora_inicio, servicio_id, operador_id, codigo_reserva, estado_servicio, transporte_modo, transporte_costo, transporte_neto, transporte_respuesta, actividad_participantes(cantidad, precio_unitario, neto_unitario)").order("id")),
-        finTodo(() => db.from("pagos").select("id, cotizacion_id, monto, fecha").order("id")),
+        finTodo(() => db.from("pagos").select("id, cotizacion_id, monto, fecha, anulado_en").is("anulado_en", null).order("id")),
         finTodo(() => db.from("pagos_proveedores").select("*").order("fecha").order("id"))
       ]);
       fin.cotizaciones = c; fin.actividades = a; fin.pagos = p; fin.pagosProv = pp;

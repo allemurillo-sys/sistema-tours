@@ -207,3 +207,29 @@
 .mn-cierre { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; }
 .mn-cierre strong { font-size: 15px; margin-left: 6px; }
 .mn-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ===== Pagos y recibos (etapa 2) ===== */
+.cb { font-size: 13px; }
+.cb-resumen { font-size: 13px; }
+.cb-caja { border: 1px solid var(--linea, #D5DEDA); border-radius: 8px; padding: 10px 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+.cb-cab { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.cb-lista { display: flex; flex-direction: column; gap: 2px; }
+.cb-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 10px; align-items: end; }
+.cb-g label, .cb-l { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 700; color: #4E5E65; text-transform: uppercase; letter-spacing: .03em; }
+.cb-g input { font: inherit; font-size: 13px; font-weight: 400; text-transform: none; height: 32px; padding: 4px 8px; border: 1px solid #C3CFCA; border-radius: 6px; box-sizing: border-box; width: 100%; }
+.cb .cb-ro { background: #F1F5F3; color: #23343D; }
+.cb .mn-seg { display: inline-flex; border: 1px solid #C3CFCA; border-radius: 6px; overflow: hidden; height: 32px; width: max-content; }
+.cb .mn-seg button { font: inherit; font-size: 13px; text-transform: none; letter-spacing: 0; font-weight: 400; padding: 0 10px; border: 0; border-right: 1px solid #C3CFCA; background: #fff; color: #23343D; cursor: pointer; }
+.cb .mn-seg button:last-child { border-right: 0; }
+.cb .mn-seg button.on { background: #2F6E4F; color: #fff; font-weight: 700; }
+.cb-falta { margin: 0; color: #8A3B12; font-weight: 700; }
+.cb-acciones { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 6px 0 4px; }
+.cb-resp { color: #8A3B12; }
+.cb-recibos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cb-recibo { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 8px 0; border-top: 1px solid #E3E9E6; }
+.cb-recibo > div { display: flex; flex-direction: column; gap: 2px; }
+.cb-recibo small { color: #4E5E65; }
+.cb-recibo .sec-botones { grid-column: 1 / -1; }
+.cb-recibo.anulado > div, .cb-recibo.anulado > .num { opacity: .6; text-decoration: line-through; }
+.cb-ancho { grid-column: 1 / -1; }
+.cb-g .cb-l { min-width: 0; }
