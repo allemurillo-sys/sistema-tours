@@ -466,7 +466,7 @@ async function cargarTablero() {
   d.setDate(d.getDate() - 90);
 
   const { data, error } = await db.from("resumen_cotizaciones")
-    .select("id, numero, estado, nombre, apellido, fecha_inicio, fecha_fin, creado_en, colaborador_id, cambios_pendientes, enviada_en, total, balance, idioma, alerta_proveedor, origen")
+    .select("id, numero, estado, nombre, apellido, fecha_inicio, fecha_fin, creado_en, colaborador_id, cambios_pendientes, enviada_en, total, balance, idioma, alerta_proveedor, origen, vence_en")
     .or(`and(estado.neq.finalizado,estado.neq.cancelado),fecha_fin.gte.${aTexto(d)}`)
     .order("creado_en", { ascending: true });
 
@@ -483,8 +483,19 @@ async function cargarTablero() {
   app.proximosSinConfirmar = prox.error ? [] : prox.data.filter((a) => !["confirmado", "cancelado"].includes(a.estado_servicio || "por_solicitar"));
   if (typeof cargarAvanceTablero === "function") await cargarAvanceTablero();
   pintarTablero();
+  avisarVencimientos();
   $("ultimaActualizacion").textContent =
     `Actualizado a las ${new Date().toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function avisarVencimientos() {
+  app.vencAvisadas ||= new Set();
+  const pronto = app.cotizaciones.filter((c) => { const h = horasParaVencer(c); return h !== null && h >= 0 && h <= 24 && !app.vencAvisadas.has(c.id); });
+  if (!pronto.length) return;
+  pronto.forEach((c) => app.vencAvisadas.add(c.id));
+  avisar(pronto.length === 1
+    ? `La cotización ${pronto[0].numero} (${nombreCompleto(pronto[0])}) vence en menos de 24 horas.`
+    : `${pronto.length} cotizaciones vencen en menos de 24 horas: ${pronto.map((c) => c.numero).join(", ")}.`, "error");
 }
 
 function pintarTablero() {
@@ -521,6 +532,9 @@ function htmlItem(c) {
   if (c.cambios_pendientes) extra.push(`<span class="etiqueta alerta">Pidió cambios</span>`);
   if (c.alerta_proveedor === "urgente") extra.push(`<span class="etiqueta urgente">Proveedor: urgente</span>`);
   else if (c.alerta_proveedor) extra.push(`<span class="etiqueta alerta">Respuesta del proveedor</span>`);
+  const hv = horasParaVencer(c);
+  if (hv !== null && hv < 0) extra.push(`<span class="etiqueta urgente">Cotización vencida</span>`);
+  else if (hv !== null && hv <= 24) extra.push(`<span class="etiqueta alerta">Vence en ${Math.max(1, Math.round(hv))} h</span>`);
   if (c.estado === "reserva") {
     const avisos = (app.codigosP || []).filter((x) => x.cotizacion_id === c.id && (x.aviso || x.estado === "borrador")).length;
     if (avisos) extra.push(`<span class="etiqueta alerta">${avisos} ${avisos === 1 ? "aviso pendiente" : "avisos pendientes"} a proveedores</span>`);
@@ -709,7 +723,8 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("deta
 // =====================================================
 function pintarDetalle() {
   const { cot: c, solicitudes, bitacora } = app.actual;
-  const editable = ["proceso", "reserva"].includes(c.estado);
+  const vencida = cotVencida(c);
+  const editable = ["proceso", "reserva"].includes(c.estado) && !vencida;
 
   let h = `
     <div class="det-cabeza estado-${c.estado}">
@@ -736,6 +751,7 @@ function pintarDetalle() {
   poner("arriba", htmlCambiosCliente(c, bitacora));
   if (c.alerta_proveedor && typeof htmlAlertaProveedor === "function") poner("arriba", htmlAlertaProveedor(c));
   if (c.estado === "cancelado") poner("arriba", htmlCancelada(c));
+  poner("arriba", htmlVencimiento(c));
   poner("lateral", htmlCliente(c));
   poner("principal", htmlSolicitud(solicitudes));
 
@@ -749,9 +765,9 @@ function pintarDetalle() {
       </section>`);
   }
   if (editable) poner("principal", htmlEditorActividades());
-  if (c.estado === "finalizado" || c.estado === "cancelado") poner("principal", htmlActividadesLectura());
+  if (c.estado === "finalizado" || c.estado === "cancelado" || vencida) poner("principal", htmlActividadesLectura());
   if (c.estado !== "cotizacion") poner("lateral", `<section class="det-seccion"><h3>Totales</h3><div id="totales"></div></section>`);
-  if (c.estado === "proceso") poner("principal", htmlEnvio(c));
+  if (c.estado === "proceso" && !vencida) poner("principal", htmlEnvio(c));
   if (c.estado === "reserva" && typeof htmlSolicitudes === "function") poner("principal", htmlSolicitudes(c));
   if (c.estado === "reserva") poner("principal", typeof htmlAvanceReserva === "function" ? htmlAvanceReserva(c) : htmlConfirmarReserva(c));
   if (c.estado === "reserva" && c.reserva_confirmada_en) poner("principal", htmlTiquetes(c));
@@ -780,6 +796,25 @@ function pintarDetalle() {
 
   $("detalleContenido").innerHTML = h;
   pintarTotales();
+}
+
+// ---------- Vigencia de la cotización (3 días desde que se envía) ----------
+const cotVencida = (c) => ["cotizacion", "proceso"].includes(c?.estado) && c.vence_en && new Date(c.vence_en) < new Date();
+const horasParaVencer = (c) => (["cotizacion", "proceso"].includes(c?.estado) && c.vence_en ? (new Date(c.vence_en) - Date.now()) / 36e5 : null);
+
+function htmlVencimiento(c) {
+  const h = horasParaVencer(c);
+  if (h === null) return "";
+  if (h < 0) {
+    return `
+      <section class="det-seccion cambios">
+        <h3>Cotización vencida</h3>
+        <p>Venció el ${fechaHora(c.vence_en)}. No se puede enviar, editar ni reservar hasta reabrirla.</p>
+        <p class="nota">Al reabrirla tiene 3 días más. Revisa precios, horarios y disponibilidad antes de enviarla de nuevo.</p>
+        <button type="button" class="btn primario" data-accion="reabrir-vencida">Reabrir y revisar todo</button>
+      </section>`;
+  }
+  return `<p class="nota vence-nota${h <= 24 ? " pronto" : ""}">${h <= 24 ? "⚠ " : ""}Cotización vigente hasta el ${fechaHora(c.vence_en)}${h <= 24 ? " (vence en menos de 24 horas)" : ""}.</p>`;
 }
 
 function htmlCambiosCliente(c, bitacora) {
@@ -1009,8 +1044,9 @@ function htmlActividad(a, idx) {
             ${a.codigo_reserva ? `<span class="act-codigo" title="Código de reserva">${escapar(cot.numero)}-${escapar(a.codigo_reserva)}</span>` : ""}
             ${a.operador_confirmado ? `<span class="act-confirmada">Confirmada con el proveedor</span>` : ""}</p>
           <span class="act-estado">${a._pendiente ? "Cambios sin guardar" : ""}</span>
-          <button type="button" class="enlace peligro" data-accion="eliminar-act">Eliminar servicio</button>
+          ${htmlBotonQuitarServicio(a, cot)}
         </div>
+        ${app.cancelandoServ && app.cancelandoServ === a.id ? htmlCancelarServicio(a, cot) : ""}
         ${vista ? `<div class="act-explica">${htmlExplicaServicio(a)}</div><div class="act-faltas-caja">${htmlFaltasServicio(faltas)}</div>` : ""}
         ${paso(1, "¿Qué actividad y cuándo?", paso1)}
         ${paso(2, "¿Quiénes van y cuánto cuesta?", paso2)}
@@ -1158,6 +1194,46 @@ function htmlTransporte(a) {
     <div class="transporte">
       <label class="trans-modo">¿Lleva transporte? <select data-campo="transporte_modo">${opciones}</select></label>
       ${campos}
+    </div>`;
+}
+
+// ---------- Quitar o cancelar un servicio ----------
+// Ya pedido al proveedor (P enviada) o confirmado (R): solo un administrador lo cancela, con cargo opcional al responsable.
+const MOTIVOS_CANCELAR_SERVICIO = ["El cliente desistió", "Sin disponibilidad del proveedor", "Cambio de servicio", "Error en la reserva", "Otro"];
+function servicioSolicitado(a, cot) {
+  if (cot.estado !== "reserva" || !a.id || a.estado_servicio === "cancelado") return false;
+  if (a.codigo_reserva) return true;
+  const sp = typeof solicitudDeActividad === "function" ? solicitudDeActividad(a.id) : null;
+  return !!sp && ["enviada", "confirmada", "revisar"].includes(sp.estado);
+}
+function htmlBotonQuitarServicio(a, cot) {
+  if (a.estado_servicio === "cancelado") return `<span class="act-cancelado">Servicio cancelado</span>`;
+  if (!servicioSolicitado(a, cot)) return `<button type="button" class="enlace peligro" data-accion="eliminar-act">Eliminar servicio</button>`;
+  if (app.yo?.rol !== "administrador") return `<span class="nota" title="Ya se pidió al proveedor">Solo un administrador puede cancelarlo</span>`;
+  return `<button type="button" class="enlace peligro" data-accion="abrir-cancelar-servicio">Cancelar servicio</button>`;
+}
+function htmlCancelarServicio(a, cot) {
+  const saldo = saldoServicio(a);
+  const porDefecto = (saldo > 0.005 && cot.sin_pago_responsable) || cot.colaborador_id || app.yo?.id;
+  const perfiles = (app.perfiles || []).filter((p) => p.activo !== false).sort((x, y) => x.nombre.localeCompare(y.nombre));
+  return `
+    <div class="cs-caja">
+      <strong>Cancelar este servicio</strong>
+      <p class="nota">Se avisa la cancelación al proveedor y el tiquete deja de verse. El código ${escapar(a.codigo_reserva || "")} no se reutiliza.${pagadoServicio(a) > 0.005 ? ` Tiene pagos por ${dinero(pagadoServicio(a))}: si corresponde devolución, anótala en las notas.` : ""}</p>
+      <div class="cs-campos">
+        <label>Motivo <select id="csMotivo">${MOTIVOS_CANCELAR_SERVICIO.map((m) => `<option>${m}</option>`).join("")}</select></label>
+        <label>Detalle <input id="csDetalle" maxlength="300"></label>
+      </div>
+      <label class="check"><input type="checkbox" id="csCobra" onchange="document.getElementById('csCargo').hidden = !this.checked"> El proveedor cobra la cancelación (cargo al responsable)</label>
+      <div id="csCargo" class="cs-campos" hidden>
+        <label>Monto a cargo ($) <input id="csMonto" type="number" min="0" step="0.01"></label>
+        <label>Responsable <select id="csResp">${perfiles.map((p) => `<option value="${p.id}" ${p.id === porDefecto ? "selected" : ""}>${escapar(p.nombre)}</option>`).join("")}</select></label>
+        <p class="nota ancho">Queda en Cierres (solo administradores) y se rebaja de sus comisiones.</p>
+      </div>
+      <div class="acciones-fila">
+        <button type="button" class="btn peligro" data-accion="cancelar-servicio-ya">Cancelar servicio</button>
+        <button type="button" class="btn" data-accion="cerrar-cancelar-servicio">No cancelar</button>
+      </div>
     </div>`;
 }
 
@@ -2107,6 +2183,51 @@ $("detalleContenido").addEventListener("click", async (e) => {
       pintarTotales();
       break;
     }
+
+    case "abrir-cancelar-servicio":
+      app.cancelandoServ = app.actual.actividades[Number(card.dataset.idx)]?.id || null;
+      pintarDetalle();
+      break;
+
+    case "cerrar-cancelar-servicio":
+      app.cancelandoServ = null;
+      pintarDetalle();
+      break;
+
+    case "cancelar-servicio-ya": {
+      const a = app.actual.actividades[Number(card.dataset.idx)];
+      const motivo = $("csMotivo").value;
+      const detalle = $("csDetalle").value.trim();
+      if (motivo === "Otro" && !detalle) return avisar("Escribe el detalle del motivo.", "error");
+      let cargo = null;
+      if ($("csCobra").checked) {
+        const monto = Number($("csMonto").value);
+        if (!(monto > 0)) return avisar("Escribe el monto que cobra el proveedor.", "error");
+        cargo = { monto, responsable: $("csResp").value, detalle: detalle || motivo };
+      }
+      const nombre = servicioPorId(a.servicio_id)?.nombre ?? "este servicio";
+      if (!confirm(`¿Cancelar ${nombre} del ${fecha(a.fecha)}?${cargo ? `\n\nCargo de ${dinero(cargo.monto)} a ${nombrePerfil(cargo.responsable)}.` : ""}\n\nNo se puede deshacer.`)) return;
+      await conBoton(btn, async () => {
+        const { error } = await db.rpc("cancelar_servicio", { p_actividad: a.id, p_motivo: detalle ? `${motivo}: ${detalle}` : motivo, p_cargo: cargo });
+        if (error) return fallo(error, "No se pudo cancelar el servicio.");
+        app.cancelandoServ = null;
+        await recargarDetalle(false);
+        cargarTablero();
+        avisar(`Servicio cancelado.${cargo ? " El cargo quedó en Cierres." : ""} Envía el aviso de cancelación al proveedor desde Solicitudes.`);
+      });
+      break;
+    }
+
+    case "reabrir-vencida":
+      if (!confirm("¿Reabrir la cotización por 3 días más?\n\nAntes de enviarla de nuevo revisa precios, horarios y disponibilidad.")) return;
+      await conBoton(btn, async () => {
+        const { error } = await db.rpc("reabrir_vencida", { p_id: c.id });
+        if (error) return fallo(error, "No se pudo reabrir.");
+        await recargarDetalle(false);
+        cargarTablero();
+        avisar("Cotización reabierta: revisa todo antes de enviarla.");
+      });
+      break;
 
     case "eliminar-act": {
       sincronizar();

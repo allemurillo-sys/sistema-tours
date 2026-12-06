@@ -125,7 +125,7 @@ function pintar() {
   }
 
   const reservada = d.estado === "reserva" || d.estado === "finalizado";
-  const puedeResponder = d.estado === "proceso";
+  const puedeResponder = d.estado === "proceso" && !d.vencida;
   const porDia = {};
   d.actividades.forEach((a) => (porDia[a.fecha] ||= []).push(a));
 
@@ -161,6 +161,7 @@ function pintar() {
     ${mensajeExito ? `<div class="exito"><strong>${escapar(t("c_exito_titulo"))}</strong>${escapar(t("c_exito"))}</div>` : ""}
     <h1>${escapar(t(reservada ? "c_tu_reserva" : "c_tu_cotizacion", { numero: d.numero }))}</h1>
     <p class="intro">${escapar(t(reservada ? "c_intro_reserva" : "c_intro_cot", { nombre: d.nombre }))}</p>
+    ${d.vence_en ? `<p class="${d.vencida ? "aviso" : "ayuda"}">${escapar(t(d.vencida ? "c_vencida" : "c_vigente", { fecha: fecha(d.vence_en, { weekday: "long", day: "numeric", month: "long" }) }))}</p>` : ""}
     ${dias || `<p class="ayuda">${escapar(t("c_sin_actividades"))}</p>`}
     <div class="caja-total">
       <p class="grande"><span>${escapar(t("c_total"))}</span><strong>${dinero(total)}</strong></p>
@@ -169,6 +170,7 @@ function pintar() {
         <p><span>${escapar(t("c_pagado"))}</span><span>${dinero(pagado)}</span></p>
         <p><span>${escapar(t("c_saldo"))}</span><strong>${dinero(total - pagado)}</strong></p>` : ""}
       <p class="ayuda" style="margin-top:6px">${escapar(t("c_usd"))}${faltan ? " " + escapar(t("c_ajuste")) : ""}</p>
+      ${reservada && total - pagado > 0.005 ? `<p class="aviso-cobro">${escapar(t("c_aviso_saldo"))}</p>` : ""}
     </div>`;
 
   if (puedeResponder) {
@@ -177,6 +179,7 @@ function pintar() {
         <h2>${escapar(t("c_todo_bien"))}</h2>
         ${faltan ? `<p class="aviso">${escapar(faltan === 1 ? t("c_faltan_1") : t("c_faltan_n", { n: faltan }))}</p>` : ""}
         <label class="check"><input id="chkConfirmar" type="checkbox" ${confirmarMarcado ? "checked" : ""} ${faltan ? "disabled" : ""}> ${escapar(t("c_check"))}</label>
+        <p class="aviso-cobro">${escapar(t("c_aviso_cobro"))}</p>
         <button id="btnConfirmar" type="button" class="btn primario" ${confirmarMarcado && !faltan ? "" : "disabled"}>${escapar(t("c_btn_confirmar"))}</button>
         <p id="msgConfirmar" class="aviso" hidden style="margin-top:12px"></p>
       </div>`;
@@ -323,11 +326,14 @@ function htmlVoucher(d, a, saldo) {
         ${conTransporte ? fila("v_recogida", escapar(hora(a.hora_recogida))) : ""}
         ${conTransporte && a.recogida ? `<div class="vch-fila"><dt>Pick up</dt><dd>${escapar(a.recogida)}</dd></div>` : ""}
         ${conTransporte && a.dejada ? `<div class="vch-fila"><dt>Drop off</dt><dd>${escapar(a.dejada)}</dd></div>` : ""}
+        ${!conTransporte && a.como_llega ? fila("v_llegada", escapar(a.como_llega)) : ""}
         ${fila("v_participantes", participantes)}
         ${fila("v_operador", escapar(a.operador))}
         ${fila("v_ref_proveedor", escapar(a.ref_proveedor))}
         ${fila("v_notas", escapar(a.notas), true)}
       </dl>
+      ${a.pagado !== undefined ? `<p class="vch-montos">${escapar(saldo > 0.005
+        ? t("v_montos", { pagado: dinero(a.pagado), saldo: dinero(saldo) }) : t("v_montos_ok", { pagado: dinero(a.pagado) }))}</p>` : ""}
       <p class="vch-pago">${saldo > 0.005
         ? `<span class="vch-saldo">${etiqueta("v_saldo")}</span>`
         : `<span class="vch-pagado">✓ ${etiqueta("v_pagado")}</span>`}</p>
@@ -356,7 +362,7 @@ function htmlVouchers(d, saldo) {
         <button type="button" class="btn" data-imprimir="pdf">${escapar(t("v_pdf"))}</button>
       </div>
       <p id="ayudaPdf" class="ayuda" hidden>${escapar(t("v_pdf_ayuda"))}</p>
-      <div class="vch-lista">${tiquetes}</div>
+      <div class="vch-lista">${tiquetes}<p class="vch-doc-nota">${escapar(t("v_doc_nota"))}</p></div>
     </section>`;
 }
 

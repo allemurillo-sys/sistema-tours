@@ -250,3 +250,12 @@
 .pp-lista { display: grid; gap: 10px; margin: 8px 0 14px; }
 .pp-prov { border: 1px solid var(--linea, #dfe6e2); border-radius: 8px; padding: 10px 12px; background: #fff; }
 .pp-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+
+/* Etapa 5 · cancelar servicio y vigencia */
+.cs-caja { border: 1px solid #e3b7a8; background: #fdf4f1; border-radius: 8px; padding: 10px 12px; margin: 8px 0; display: grid; gap: 8px; }
+.cs-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.cs-campos .ancho { grid-column: 1 / -1; margin: 0; }
+.cs-caja .acciones-fila { display: flex; gap: 8px; flex-wrap: wrap; }
+.act-cancelado { font-size: .8rem; font-weight: 700; color: #8a3b12; }
+.vence-nota { margin: 0 0 8px; }
+.vence-nota.pronto { color: #8a3b12; font-weight: 700; }

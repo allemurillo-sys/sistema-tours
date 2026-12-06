@@ -24,7 +24,8 @@ const com = {
   actual: null,        // id del mes abierto
   filtroVend: "",
   soloPendientes: false, // ver solo líneas sin revisar contra el sistema de ventas
-  importe: null        // vista previa de importación
+  importe: null,       // vista previa de importación
+  cargos: []           // cargos al responsable por cancelaciones (se rebajan de las comisiones)
 };
 
 const comAdmin = () => puede("comisiones");
@@ -77,6 +78,8 @@ async function comCargar() {
   com.pagos = p.data;
   if (a.data) com.ajustes = a.data.valor;
   com.alias = new Map(al.data.map((x) => [x.texto, x.persona_id]));
+  const g = await db.from("cargos_responsable").select("*, cotizaciones(numero)").neq("estado", "anulado").order("id");
+  com.cargos = g.error ? [] : g.data.map((x) => ({ ...x, monto: n2(x.monto) }));
   if (!com.anio) com.anio = com.meses[0]?.anio || new Date().getFullYear();
   com.cargado = true;
 }
@@ -106,6 +109,11 @@ function comPorVendedor(mesId) {
 }
 const comRevision = (ventas) => ({ total: ventas.length, listas: ventas.filter((v) => v.revisada_en).length });
 const comNombreUsuario = (uid) => stf.personas.find((p) => p.perfil_id === uid)?.nombre || (uid === app.yo?.id ? app.yo?.nombre : "") || "";
+// Cargos: el responsable es un usuario del sistema; su ficha de Staff es la persona que vinculó ese usuario
+const comPersonaDeUsuario = (uid) => stf.personas.find((p) => p.perfil_id === uid)?.id ?? null;
+const comCargosRebajados = (mesId, personaId, forma) => com.cargos.filter((g) => g.estado === "rebajado" && g.mes_id === Number(mesId)
+  && comPersonaDeUsuario(g.responsable) === Number(personaId) && (!forma || g.forma === forma));
+const comTotalCargos = (mesId, personaId, forma) => comCargosRebajados(mesId, personaId, forma).reduce((s, g) => s + g.monto, 0);
 const comPago = (mesId, personaId, forma) => com.pagos.find((p) => p.mes_id === Number(mesId) && p.persona_id === Number(personaId) && p.forma === forma);
 
 // =====================================================
@@ -287,6 +295,7 @@ function htmlComMes(m) {
             <button type="button" class="btn chico" data-com-accion="no-pagar" data-id="${v.id}">No se paga</button>` : `<small>Reabra el mes para decidir</small>`}</td></tr>`).join("")}</tbody>
       </table></div>
     </div>` : ""}
+    ${m.historico ? "" : htmlComCargos(m, ed)}
     <div class="det-seccion sin-margen">
       <h3>Resumen por vendedor</h3>
       <div class="tabla-scroll"><table class="tabla pla-tabla">
@@ -313,6 +322,34 @@ function htmlComMes(m) {
         <tbody>${filasVentas || `<tr><td colspan="16" class="nota">${com.soloPendientes && delVend.length ? "✔ Todas las líneas están revisadas." : "Sin ventas."}</td></tr>`}</tbody>
       </table></div>
     </div>`;
+}
+
+// Cargos al responsable: pendientes (para rebajar en este mes) y los ya rebajados en este mes
+function htmlComCargos(m, ed) {
+  const pend = com.cargos.filter((g) => g.estado === "pendiente");
+  const deMes = com.cargos.filter((g) => g.estado === "rebajado" && g.mes_id === m.id);
+  if (!pend.length && !deMes.length) return "";
+  const persona = (g) => { const id = comPersonaDeUsuario(g.responsable); return id ? comNombrePersona(id) : `${nombrePerfil(g.responsable)} (sin ficha en Staff)`; };
+  const fila = (g, acciones) => `<tr><td>${escapar(g.cotizaciones?.numero || "")}</td><td>${escapar(g.motivo)}${g.detalle ? `<br><small>${escapar(g.detalle)}</small>` : ""}</td><td>${escapar(persona(g))}</td><td class="num"><strong>${usd(g.monto)}</strong></td><td>${acciones}</td></tr>`;
+  const botones = (g) => !ed ? `<small>Reabra el mes</small>` : !comPersonaDeUsuario(g.responsable) ? `<small>Vincule el usuario a su ficha en Staff</small>`
+    : `<button type="button" class="btn chico" data-com-accion="rebajar-cargo" data-id="${g.id}" data-forma="efectivo">Rebajar del efectivo</button> <button type="button" class="btn chico" data-com-accion="rebajar-cargo" data-id="${g.id}" data-forma="deposito">Rebajar del depósito</button>`;
+  return `
+    <div class="det-seccion sin-margen com-revisar">
+      <h3>Cargos por cancelaciones</h3>
+      <p class="nota">Monto que cobró el proveedor por un servicio cancelado, a cargo del responsable. Al rebajarlo, el pago de la comisión de ese vendedor lo descuenta.</p>
+      <div class="tabla-scroll"><table class="tabla pla-tabla">
+        <thead><tr><th>Reserva</th><th>Motivo</th><th>Responsable</th><th class="num">Monto</th><th></th></tr></thead>
+        <tbody>${pend.map((g) => fila(g, botones(g))).join("")}
+          ${deMes.map((g) => fila(g, `<span class="stf-chip ok">Rebajado del ${g.forma === "deposito" ? "depósito" : "efectivo"}</span>${ed && !comPago(m.id, comPersonaDeUsuario(g.responsable), g.forma) ? ` <button type="button" class="enlace" data-com-accion="deshacer-cargo" data-id="${g.id}">Deshacer</button>` : ""}`)).join("")}</tbody>
+      </table></div>
+    </div>`;
+}
+async function comRebajarCargo(id, forma) {
+  const { error } = await db.rpc("rebajar_cargo", { p_id: Number(id), p_mes: forma ? com.actual : null, p_forma: forma || null });
+  if (error) return fallo(error, "No se pudo actualizar el cargo.");
+  await comCargar();
+  comPintar();
+  avisar(forma ? "Cargo rebajado de la comisión." : "Rebajo deshecho.");
 }
 
 // =====================================================
@@ -434,9 +471,10 @@ async function comDecidir(id, cambios) {
 function comFormPago(forma, personaId) {
   const m = comMes(com.actual);
   const g = comPorVendedor(m.id).find((x) => x.persona_id === Number(personaId));
-  const monto = Math.round(g.t[forma] * 100) / 100;
+  const cargos = comTotalCargos(m.id, personaId, forma);
+  const monto = Math.round((g.t[forma] - cargos) * 100) / 100;
   comModal(`Registrar pago · ${COM_FORMA[forma]}`, escapar(comNombrePersona(personaId)), `
-    <p class="nota">Comisión de ${comNombreMes(m)} por ${forma === "efectivo" ? "ventas Cash" : "ventas Cash facturado + TC"}: <strong>${usd(monto)}</strong></p>
+    <p class="nota">Comisión de ${comNombreMes(m)} por ${forma === "efectivo" ? "ventas Cash" : "ventas Cash facturado + TC"}: <strong>${usd(g.t[forma])}</strong>${cargos ? ` · menos cargos por cancelaciones ${usd(cargos)} = <strong>${usd(monto)}</strong>` : ""}</p>
     <div class="com-form">
       <label>Monto pagado ($) <input id="cpMonto" type="number" step="0.01" value="${monto.toFixed(2)}"></label>
       <label>Fecha del pago <input id="cpFecha" type="date" value="${aTexto(new Date())}"></label>
@@ -514,13 +552,15 @@ function comImprimirComprobante(personaId, soloForma = null) {
   const hoja = (forma) => {
     const vs = g.ventas.filter((v) => v.estado === "valida" && v.forma === forma);
     const pg = comPago(m.id, personaId, forma);
-    const total = vs.reduce((s, v) => s + v.com_vendedor, 0);
+    const cargos = comCargosRebajados(m.id, personaId, forma);
+    const total = vs.reduce((s, v) => s + v.com_vendedor, 0) - cargos.reduce((s, x) => s + x.monto, 0);
     const copia = (etiqueta) => `
       <div class="pla-recibo com-recibo">
         <div class="pla-recibo-cab"><div><strong>The House of Tours · Home Vacations CR</strong><br>Comprobante de pago de comisiones</div><div class="der">${etiqueta}<br>${comNombreMes(m)}</div></div>
         <p><strong>Vendedor:</strong> ${escapar(comNombrePersona(personaId))} &nbsp;·&nbsp; <strong>Forma de pago:</strong> ${forma === "efectivo" ? "Efectivo (ventas Cash)" : "Depósito bancario (ventas Cash facturado + TC)"}</p>
         <table class="com-recibo-tabla"><thead><tr><th>Fecha</th><th>Orden</th><th>Actividad</th><th>Cliente</th><th>Tipo</th><th class="num">Comisión</th></tr></thead>
-          <tbody>${vs.map((v) => `<tr><td>${v.fecha ? fechaCorta(v.fecha) : ""}</td><td>${escapar(v.orden || "")}</td><td>${escapar(v.actividad || "")}</td><td>${escapar(v.cliente || "")}</td><td>${COM_TIPOS[v.tipo]}</td><td class="num">${usd(v.com_vendedor)}</td></tr>`).join("")}</tbody></table>
+          <tbody>${vs.map((v) => `<tr><td>${v.fecha ? fechaCorta(v.fecha) : ""}</td><td>${escapar(v.orden || "")}</td><td>${escapar(v.actividad || "")}</td><td>${escapar(v.cliente || "")}</td><td>${COM_TIPOS[v.tipo]}</td><td class="num">${usd(v.com_vendedor)}</td></tr>`).join("")}
+          ${cargos.map((x) => `<tr><td>${fechaCorta(String(x.creado_en).slice(0, 10))}</td><td>${escapar(x.cotizaciones?.numero || "")}</td><td colspan="3">Cargo: ${escapar(x.motivo)}</td><td class="num">−${usd(x.monto)}</td></tr>`).join("")}</tbody></table>
         <p class="pla-recibo-neto"><span>Total ${forma === "efectivo" ? "entregado en efectivo" : "depositado"}</span><strong>${usd(pg ? pg.monto : total)}</strong></p>
         ${pg ? `<p>Fecha de pago: ${fechaAnio(pg.fecha)}${pg.banco ? ` · Banco: ${escapar(pg.banco)}` : ""}${pg.referencia ? ` · Comprobante: ${escapar(pg.referencia)}` : ""}</p>` : ""}
         <div class="pla-firmas"><span>Entregado por</span><span>Recibido conforme</span></div>
@@ -1079,7 +1119,9 @@ $("staffContenido").addEventListener("click", (e) => {
     "imagenes": () => comImagenesVendedor(b.dataset.persona),
     "imprimir": () => comImprimirReporte(),
     "excel": () => comExcel().catch((err) => fallo(err, "No se pudo generar el Excel.")),
-    "ver-archivo": () => comVerArchivo(b.dataset.ruta)
+    "ver-archivo": () => comVerArchivo(b.dataset.ruta),
+    "rebajar-cargo": () => comRebajarCargo(b.dataset.id, b.dataset.forma),
+    "deshacer-cargo": () => comRebajarCargo(b.dataset.id, null)
   };
   if (acciones[b.dataset.comAccion]) conBoton(b, async () => { await acciones[b.dataset.comAccion](); });
 });

@@ -27,8 +27,11 @@ const cie = {
   mes: "",               // "2026-11"
   vendedor: "",
   buscar: "",
-  rep: { modo: "mes", desde: "", hasta: "", tipo: "" }   // reporte: mes completo o días específicos, y tipo de pago
+  rep: { modo: "mes", desde: "", hasta: "", tipo: "" },   // reporte: mes completo o días específicos, y tipo de pago
+  cargos: [],            // cargos al responsable por cancelaciones (solo administradores)
+  verCargos: "pendiente" // pendiente | rebajado | anulado | todos
 };
+const cieEsAdmin = () => app.yo?.rol === "administrador";
 
 const cieVe = () => typeof puede === "function" && puede("cierres");
 const cieHoyMes = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
@@ -103,6 +106,10 @@ async function cieCargar() {
   ]);
   const error = c.error || a.error;
   if (error) throw error;
+  if (cieEsAdmin()) {
+    const g = await db.from("cargos_responsable").select("*, cotizaciones(numero, nombre, apellido)").order("id", { ascending: false });
+    cie.cargos = g.error ? [] : g.data;
+  }
   cie.cierres = c.data;
   cie.lineas = l;
   cie.usuarios = (a.data || []).sort((x, y) => String(x.nombre).localeCompare(String(y.nombre), "es"));
@@ -125,12 +132,59 @@ async function cieCargarBitacora(id) {
 function ciePintar() {
   const c = cieCierre(cie.actual);
   if (c) return stfRedibujar(htmlCieDoc(c), `cierre-${c.id}`);
-  stfRedibujar(cie.vista === "reporte" ? htmlCieReporte() : htmlCieLista(), `cierres-${cie.vista}`);
+  stfRedibujar(cie.vista === "reporte" ? htmlCieReporte() : cie.vista === "cargos" ? htmlCieCargos() : htmlCieLista(), `cierres-${cie.vista}`);
 }
 
 function htmlCieSubnav() {
   const op = (v, t) => `<button type="button" class="stf-pill ${cie.vista === v ? "on oscuro" : ""}" data-cie-accion="vista" data-vista="${v}" aria-pressed="${cie.vista === v}">${t}</button>`;
-  return `<div class="stf-pills cie-subnav no-imprimir">${op("documentos", "Cierres")}${op("reporte", "Reportes")}</div>`;
+  const pend = cie.cargos.filter((g) => g.estado === "pendiente").length;
+  return `<div class="stf-pills cie-subnav no-imprimir">${op("documentos", "Cierres")}${op("reporte", "Reportes")}${cieEsAdmin() ? op("cargos", `Cargos al responsable${pend ? ` (${pend})` : ""}`) : ""}</div>`;
+}
+
+// ---------- Cargos al responsable (cancelaciones que cobra el proveedor) · solo administradores ----------
+const CIE_CARGO_ESTADO = { pendiente: ["Por rebajar", "aviso"], rebajado: ["Rebajado de comisiones", "ok"], anulado: ["Anulado", "gris"] };
+function htmlCieCargos() {
+  if (!cieEsAdmin()) return htmlCieSubnav() + `<p class="nota">Solo los administradores ven los cargos.</p>`;
+  const lista = cie.cargos.filter((g) => cie.verCargos === "todos" || g.estado === cie.verCargos);
+  const total = lista.reduce((s, g) => s + Number(g.monto), 0);
+  const nombreMes = (id) => (typeof comMes === "function" && comMes(id) ? comNombreMes(comMes(id)) : "");
+  const filas = lista.map((g) => {
+    const [txt, chip] = CIE_CARGO_ESTADO[g.estado] || [g.estado, ""];
+    const cot = g.cotizaciones || {};
+    return `<tr>
+      <td>${fechaCorta(String(g.creado_en).slice(0, 10))}</td>
+      <td><strong>${escapar(cot.numero || "")}</strong><br><small>${escapar(`${cot.nombre || ""} ${cot.apellido || ""}`.trim())}</small></td>
+      <td>${escapar(g.motivo)}${g.detalle ? `<br><small>${escapar(g.detalle)}</small>` : ""}</td>
+      <td>${escapar(nombrePerfil(g.responsable))}</td>
+      <td class="num"><strong>${cieDinero(g.monto, "USD")}</strong></td>
+      <td><span class="stf-chip ${chip}">${txt}</span>${g.estado === "rebajado" && g.mes_id ? `<br><small>${escapar(nombreMes(g.mes_id))} · ${g.forma === "deposito" ? "depósito" : "efectivo"}</small>` : ""}${g.estado === "anulado" && g.anulado_motivo ? `<br><small>${escapar(g.anulado_motivo)}</small>` : ""}</td>
+      <td>${g.estado === "anulado" ? "" : `<button type="button" class="enlace peligro" data-cie-accion="anular-cargo" data-id="${g.id}">Anular</button>`}</td>
+    </tr>`;
+  }).join("");
+  const op = (v, t) => `<option value="${v}" ${cie.verCargos === v ? "selected" : ""}>${t}</option>`;
+  return `
+    ${htmlCieSubnav()}
+    <p class="nota">Cuando un administrador cancela un servicio y el proveedor cobra la cancelación, el monto queda a cargo del responsable de la reserva. Se rebaja de sus comisiones en Staff › Comisiones (en el mes que elija).</p>
+    <div class="pla-nav no-imprimir cie-filtros">
+      <label>Ver <select id="cieVerCargos">${op("pendiente", "Por rebajar")}${op("rebajado", "Rebajados")}${op("anulado", "Anulados")}${op("todos", "Todos")}</select></label>
+      <span class="nota">${lista.length} cargo(s) · ${cieDinero(total, "USD")}</span>
+    </div>
+    <div class="det-seccion sin-margen">
+      <div class="tabla-scroll"><table class="tabla pla-tabla">
+        <thead><tr><th>Fecha</th><th>Reserva</th><th>Motivo</th><th>Responsable</th><th class="num">Monto</th><th>Estado</th><th></th></tr></thead>
+        <tbody>${filas || `<tr><td colspan="7" class="nota">No hay cargos en esta lista.</td></tr>`}</tbody>
+      </table></div>
+    </div>`;
+}
+async function cieAnularCargo(id) {
+  const motivo = prompt("Motivo para anular este cargo:");
+  if (motivo === null) return;
+  if (!motivo.trim()) return avisar("Escribe el motivo.", "error");
+  const { error } = await db.rpc("anular_cargo", { p_id: Number(id), p_motivo: motivo.trim() });
+  if (error) return fallo(error, "No se pudo anular el cargo.");
+  await cieCargar();
+  ciePintar();
+  avisar("Cargo anulado.");
 }
 // Vendedores: usuarios de Operaciones y Administración (activos; los inactivos solo si ya tienen cierres o están elegidos)
 function cieOpcionesVendedor(sel, soloActivos = false) {
@@ -717,6 +771,7 @@ $("staffContenido").addEventListener("click", (e) => {
       ciePintar();
     },
     "filtrar-vend": () => { cie.vendedor = b.dataset.id || ""; ciePintar(); },
+    "anular-cargo": () => cieAnularCargo(b.dataset.id),
     "imprimir-rep": () => cieImprimirReporte(),
     "excel": () => cieExcel().catch((err) => fallo(err, "No se pudo generar el Excel."))
   };
@@ -727,6 +782,7 @@ $("staffContenido").addEventListener("change", (e) => {
   const t = e.target;
   if (t.id === "cieMes") { if (t.value) cie.mes = t.value; return ciePintar(); }
   if (t.id === "cieVendedor") { cie.vendedor = t.value; return ciePintar(); }
+  if (t.id === "cieVerCargos") { cie.verCargos = t.value; return ciePintar(); }
   if (t.id === "cieRepTipo") { cie.rep.tipo = t.value; return ciePintar(); }
   if (t.id === "cieRepModo") {
     cie.rep.modo = t.value;
