@@ -645,10 +645,6 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
           <option value="l-bloqueada">Limpieza: bloqueadas</option>
           <option value="l-sin">Limpieza: sin marcar</option>
         </select>
-        <select class="inp" id="o-orden" style="flex:0 0 auto;min-width:150px" aria-label="Orden">
-          <option value="lista">Orden: asignado</option>
-          <option value="urgencia">Orden: por urgencia</option>
-        </select>
         <button class="btn sec sm hidden" id="o-ordenar" title="Solo administrador">↕ Ordenar propiedades</button>
         <button class="btn sec sm hidden" id="o-copiar">⧉ Armar desde el día anterior</button>
         <button class="btn sm ok hidden" id="o-terminar">✅ Reporte terminado</button>
@@ -3392,11 +3388,8 @@ function pintarOcupacion(){
 
   $('#o-ordenar').classList.toggle('hidden', !esAdmin());
   const q = norm($('#o-q').value);
-  if (!O.orden) O.orden = 'lista';   // todos abren con el orden asignado por el administrador (igual en todos los dispositivos)
-  $('#o-orden').value = O.orden;
-  const urg = O.orden === 'urgencia';
+  // Siempre el orden asignado por el administrador (igual en todos los dispositivos); nunca se reacomoda solo
   let props = oProps().filter(p => (!q || norm(p.nombre + ' ' + (p.grupo || '')).includes(q)) && oPasaFiltro(oFila(p.id)));
-  if (urg) props = props.map((p, i) => ({ p, i, n:oTarea(oFila(p.id)).n })).sort((a, b) => a.n - b.n || a.i - b.i).map(x => x.p);
   if (!oProps().length) {
     $('#o-lista').innerHTML = '<div class="loading">No hay propiedades para el tablero. Se agregan en Mantenimiento › Propiedades.</div>';
     return;
@@ -3404,7 +3397,7 @@ function pintarOcupacion(){
   if (!props.length) { $('#o-lista').innerHTML = '<div class="loading">Ninguna propiedad coincide con el filtro</div>'; return; }
   let grupo = null, html = `<div class="o-row o-h"><div>Propiedad · tarea</div><div>Amanece</div><div>Queda</div><div>Noches</div><div>Pax</div><div>Limpieza</div></div>`;
   props.forEach(p => {
-    if (!urg && (p.grupo || null) !== grupo) { grupo = p.grupo || null; if (grupo) html += `<div class="o-grupo">${esc(grupo)}</div>`; }
+    if ((p.grupo || null) !== grupo) { grupo = p.grupo || null; if (grupo) html += `<div class="o-grupo">${esc(grupo)}</div>`; }
     html += oFilaHTML(p);
   });
   $('#o-lista').innerHTML = html;
@@ -3702,7 +3695,6 @@ $('#o-lista').addEventListener('change', async e => {
     if ((antes === 0) !== (oIncompletas().length === 0)) O.pend = true;
   }
 });
-$('#o-orden').onchange = e => { O.orden = e.target.value; pintarOcupacion(); };
 $('#o-lista').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.o-num')) e.target.blur(); });
 $('#o-lista').addEventListener('focusout', () => setTimeout(() => {
   if (O.pend && !$('#o-lista').contains(document.activeElement)) return pintarOcupacion();
@@ -3725,7 +3717,7 @@ $('#o-lista').addEventListener('click', e => {
   if (b.hasAttribute('data-onota')) return oFormNota(pid);
   if (b.hasAttribute('data-oren')) return formPropiedad(S.propiedades.find(p => p.id === pid), () => { if (S.vista === 'ocupacion') pintarOcupacion(); });
 });
-$('#o-ordenar').onclick = () => formOrdenPropiedades(() => { O.orden = 'lista'; if (S.vista === 'ocupacion') pintarOcupacion(); });
+$('#o-ordenar').onclick = () => formOrdenPropiedades(() => { if (S.vista === 'ocupacion') pintarOcupacion(); });
 
 /* ---------- Orden manual de las propiedades (solo Administrador) ----------
    Arrastrar con ⠿ (PC y celular) o mover con ▲ ▼. Se guarda todo junto al tocar "Guardar orden". */
