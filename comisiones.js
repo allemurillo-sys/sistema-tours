@@ -25,7 +25,8 @@ const com = {
   filtroVend: "",
   soloPendientes: false, // ver solo líneas sin revisar contra el sistema de ventas
   importe: null,       // vista previa de importación
-  cargos: []           // cargos al responsable por cancelaciones (se rebajan de las comisiones)
+  cargos: [],          // cargos al responsable por cancelaciones (se rebajan de las comisiones)
+  tcDefault: 0         // tipo de cambio sugerido (₡ por $1), el de Ajustes del Tarifario
 };
 
 const comAdmin = () => puede("comisiones");
@@ -38,6 +39,9 @@ const comVentasMes = (id) => com.ventas.filter((v) => v.mes_id === Number(id));
 const comNombrePersona = (id) => personaPorId(id)?.nombre || "Sin asignar";
 const comEditable = (m) => m && m.estado === "abierto" && !m.historico;
 const n2 = (x) => Number(x) || 0;
+// El rack siempre es en dólares; un neto muy alto frente al rack casi seguro vino en colones
+const comPareceColones = (v) => v.neto_moneda !== "CRC" && n2(v.neto) >= 1000 && (!(n2(v.rack) > 0) || n2(v.neto) > n2(v.rack) * 20);
+const comTcTxt = (tc) => colones(tc, 2);
 
 // Ventana con el formato del sistema: título arriba con sus botones, contenido abajo
 function comModal(sub, titulo, cuerpo, botones, ancho = "", cerrar = "") {
@@ -74,12 +78,14 @@ async function comCargar() {
   const error = m.error || p.error || a.error || al.error;
   if (error) throw error;
   com.meses = m.data;
-  com.ventas = v.map((x) => ({ ...x, total_rack: n2(x.total_rack), total_neto: n2(x.total_neto), iva: n2(x.iva), datafono: n2(x.datafono), sin_iva: n2(x.sin_iva), ganancia: n2(x.ganancia), com_vendedor: n2(x.com_vendedor), com_empresa: n2(x.com_empresa) }));
+  com.ventas = v.map((x) => ({ ...x, total_rack: n2(x.total_rack), total_neto: n2(x.total_neto), neto_usd: n2(x.neto_usd), tipo_cambio: x.tipo_cambio == null ? null : n2(x.tipo_cambio), iva: n2(x.iva), datafono: n2(x.datafono), sin_iva: n2(x.sin_iva), ganancia: n2(x.ganancia), com_vendedor: n2(x.com_vendedor), com_empresa: n2(x.com_empresa) }));
   com.pagos = p.data;
   if (a.data) com.ajustes = a.data.valor;
   com.alias = new Map(al.data.map((x) => [x.texto, x.persona_id]));
   const g = await db.from("cargos_responsable").select("*, cotizaciones(numero)").neq("estado", "anulado").order("id");
   com.cargos = g.error ? [] : g.data.map((x) => ({ ...x, monto: n2(x.monto) }));
+  const tc = await db.from("tar_ajustes").select("valor").eq("clave", "tipo_cambio").maybeSingle();
+  com.tcDefault = n2(tc.data?.valor);
   if (!com.anio) com.anio = com.meses[0]?.anio || new Date().getFullYear();
   com.cargado = true;
 }
@@ -202,6 +208,7 @@ function htmlComMes(m) {
   const p = m.parametros || {};
   const revisar = ventas.filter((v) => v.estado === "revisar");
   const noPagar = ventas.filter((v) => v.estado === "no_pagar");
+  const sospechosas = ventas.filter(comPareceColones);
 
   const filasVend = grupos.map((g) => {
     const celdaPago = (forma) => {
@@ -250,7 +257,7 @@ function htmlComMes(m) {
       <td class="num">${usd(v.total_rack)}</td>
       <td class="num">${v.iva ? usd(v.iva) : ""}</td>
       <td class="num">${v.datafono ? usd(v.datafono) : ""}</td>
-      <td class="num">${usd(v.total_neto)}</td>
+      <td class="num">${usd(v.total_neto)}${v.neto_moneda === "CRC" ? `<small title="Costo en colones convertido a dólares">${colones(v.neto)} c/u · TC ${comTcTxt(v.tipo_cambio)}</small>` : comPareceColones(v) ? `<small class="pla-neg" title="El costo parece estar en colones">¿colones?</small>` : ""}</td>
       <td class="num ${v.ganancia < 0 ? "pla-neg" : ""}">${usd(v.ganancia)}</td>
       <td class="num"><strong>${usd(v.com_vendedor)}</strong></td>
       <td class="num">${usd(v.com_empresa)}</td>
@@ -282,6 +289,12 @@ function htmlComMes(m) {
       <div><span>Comisión vendedores</span><b>${usd(t.vendedor)}</b><small>💵 ${usd(t.efectivo)} · 🏦 ${usd(t.deposito)}</small></div>
       <div class="destacado"><span>Utilidad de la empresa</span><b>${usd(t.empresa)}</b></div>
     </div>
+    ${ed && sospechosas.length ? `
+    <div class="det-seccion sin-margen com-revisar">
+      <h3>⚠️ ${sospechosas.length} venta(s) parecen tener el costo en colones</h3>
+      <p class="nota">El neto es mucho mayor que el precio de venta en dólares. Si vino en colones, páselo a colones para que el sistema lo convierta con el tipo de cambio.</p>
+      <button type="button" class="btn" data-com-accion="revisar-monedas">Revisar monedas</button>
+    </div>` : ""}
     ${revisar.length ? `
     <div class="det-seccion sin-margen com-revisar">
       <h3>⚠️ Ventas por revisar (${revisar.length})</h3>
@@ -435,6 +448,8 @@ function comFormVenta(v = null) {
       <label>Personas (pax) <input id="cvPax" type="number" step="1" min="0" value="${val("pax", 1)}"></label>
       <label>Precio de venta por persona (Rack) <input id="cvRack" type="number" step="0.01" value="${val("rack", 0)}"></label>
       <label>Costo por persona (Neto) <input id="cvNeto" type="number" step="0.01" value="${val("neto", 0)}"></label>
+      <label>Moneda del neto <select id="cvMoneda"><option value="USD" ${v?.neto_moneda === "CRC" ? "" : "selected"}>Dólares ($)</option><option value="CRC" ${v?.neto_moneda === "CRC" ? "selected" : ""}>Colones (₡)</option></select></label>
+      <label id="cvTcCaja" ${v?.neto_moneda === "CRC" ? "" : "hidden"}>Tipo de cambio (₡ por $1) <input id="cvTc" type="number" step="0.01" min="0" value="${escapar(v?.tipo_cambio || com.tcDefault || "")}"></label>
       <label class="ancho">Nota <input id="cvNota" value="${val("nota")}"></label>
     </div>
     <p class="nota" id="cvCalculo"></p>`,
@@ -445,19 +460,25 @@ function comPrevisualizarVenta() {
   const el = $("cvCalculo"); if (!el) return;
   const p = comMes(com.actual)?.parametros || com.ajustes;
   const tipo = $("cvTipo").value, pax = Number($("cvPax").value) || 0;
-  const total = (Number($("cvRack").value) || 0) * pax, costo = (Number($("cvNeto").value) || 0) * pax;
+  const crc = $("cvMoneda").value === "CRC", tc = Number($("cvTc").value) || 0;
+  $("cvTcCaja").hidden = !crc;
+  if (crc && !(tc > 0)) { el.innerHTML = "Escriba el tipo de cambio para convertir el costo a dólares."; return; }
+  const netoUsd = (Number($("cvNeto").value) || 0) / (crc ? tc : 1);
+  const total = (Number($("cvRack").value) || 0) * pax, costo = netoUsd * pax;
   const iva = tipo === "cash" ? 0 : total - total / (1 + p.iva / 100);
   const dat = tipo === "tc" ? total * p.datafono / 100 : 0;
   const gan = total - iva - dat - costo;
-  el.innerHTML = `Total ${usd(total)} − IVA ${usd(iva)}${dat ? ` − datáfono ${usd(dat)}` : ""} − costo ${usd(costo)} = ganancia <strong>${usd(gan)}</strong> → vendedor <strong>${usd(gan * p.vendedor / 100)}</strong> · empresa ${usd(gan - gan * p.vendedor / 100)}`;
+  el.innerHTML = `Total ${usd(total)} − IVA ${usd(iva)}${dat ? ` − datáfono ${usd(dat)}` : ""} − costo ${usd(costo)}${crc ? ` (${colones(Number($("cvNeto").value) * pax)} ÷ ${comTcTxt(tc)})` : ""} = ganancia <strong>${usd(gan)}</strong> → vendedor <strong>${usd(gan * p.vendedor / 100)}</strong> · empresa ${usd(gan - gan * p.vendedor / 100)}`;
 }
 async function comGuardarVenta(id) {
   const fila = {
     fecha: $("cvFecha").value || null, orden: $("cvOrden").value.trim() || null, actividad: $("cvActividad").value.trim() || null,
     proveedor: $("cvProveedor").value.trim() || null, cliente: $("cvCliente").value.trim() || null,
     persona_id: Number($("cvPersona").value) || null, tipo: $("cvTipo").value, estado: "valida",
-    pax: Number($("cvPax").value) || 0, rack: Number($("cvRack").value) || 0, neto: Number($("cvNeto").value) || 0, nota: $("cvNota").value.trim() || null
+    pax: Number($("cvPax").value) || 0, rack: Number($("cvRack").value) || 0, neto: Number($("cvNeto").value) || 0, nota: $("cvNota").value.trim() || null,
+    neto_moneda: $("cvMoneda").value, tipo_cambio: $("cvMoneda").value === "CRC" ? Number($("cvTc").value) || null : null
   };
+  if (fila.neto_moneda === "CRC" && !(fila.tipo_cambio > 0)) return avisar("Escriba el tipo de cambio para el costo en colones.", "error");
   if (!fila.persona_id) return avisar("Elija el vendedor.", "error");
   if (!fila.actividad) return avisar("Escriba la actividad.", "error");
   fila.vendedor_texto = comNombrePersona(fila.persona_id);
@@ -466,6 +487,58 @@ async function comGuardarVenta(id) {
     : await db.from("com_ventas").insert({ ...fila, mes_id: com.actual, creado_por: app.yo.id });
   if (r.error) return fallo(r.error);
   stfCerrarModal();
+  await comCargar(); comPintar();
+}
+// ---------- Revisar monedas: pasar a colones varias ventas a la vez ----------
+function comFormMonedas() {
+  const m = comMes(com.actual);
+  const lista = comVentasMes(m.id).filter(comPareceColones);
+  if (!lista.length) return avisar("No hay ventas con el costo en colones por revisar.");
+  comModal(comNombreMes(m), "Revisar monedas", `
+    <p class="nota">Estas ventas tienen un neto mucho mayor que el precio de venta. Marque las que vinieron en colones: el sistema guarda el monto en colones y lo convierte a dólares con este tipo de cambio.</p>
+    <label>Tipo de cambio (₡ por $1) <input id="cmTc" type="number" step="0.01" min="0" value="${escapar(com.tcDefault || "")}"></label>
+    ${com.tcDefault ? `<p class="nota">Sugerido: ${comTcTxt(com.tcDefault)}, el del Tarifario (Ajustes). Puede cambiarlo.</p>` : ""}
+    <div class="tabla-scroll"><table class="tabla pla-tabla">
+      <thead><tr><th><input type="checkbox" data-com-mon-todas checked aria-label="Marcar todas"></th><th>Orden</th><th>Actividad</th><th class="num">Pax</th><th class="num">Rack c/u</th><th class="num">Neto c/u</th><th class="num">Neto en $</th><th class="num">Ganancia</th></tr></thead>
+      <tbody>${lista.map((v) => `<tr>
+        <td><input type="checkbox" data-com-mon="${v.id}" checked aria-label="Pasar a colones ${escapar(v.orden || "")}"></td>
+        <td>${escapar(v.orden || "")}</td><td>${escapar(v.actividad || "")}<small>${escapar(v.cliente || "")}</small></td>
+        <td class="num">${horasTxt(v.pax)}</td><td class="num">${usd(v.rack)}</td><td class="num">${colones(v.neto)}</td>
+        <td class="num" data-com-mon-usd="${v.id}"></td><td class="num" data-com-mon-gan="${v.id}"></td></tr>`).join("")}</tbody>
+    </table></div>`,
+    `<button type="button" class="btn primario" data-com-modal="guardar-monedas">Pasar a colones</button>`);
+  comPintarMonedas();
+}
+function comPintarMonedas() {
+  const tc = Number($("cmTc")?.value) || 0;
+  const p = comMes(com.actual)?.parametros || com.ajustes;
+  document.querySelectorAll("[data-com-mon-usd]").forEach((td) => {
+    const v = com.ventas.find((x) => x.id === Number(td.dataset.comMonUsd));
+    const marcada = document.querySelector(`[data-com-mon="${v.id}"]`).checked;
+    const neto = marcada ? (tc > 0 ? n2(v.neto) / tc : null) : n2(v.neto);
+    td.textContent = neto == null ? "—" : usd(neto);
+    const total = n2(v.rack) * n2(v.pax);
+    const iva = v.tipo === "cash" || !v.tipo ? 0 : total - total / (1 + p.iva / 100);
+    const dat = v.tipo === "tc" ? total * p.datafono / 100 : 0;
+    const gan = neto == null ? null : total - iva - dat - neto * n2(v.pax);
+    const g = document.querySelector(`[data-com-mon-gan="${v.id}"]`);
+    g.textContent = gan == null ? "—" : usd(gan);
+    g.classList.toggle("pla-neg", gan < 0);
+  });
+  const n = document.querySelectorAll("[data-com-mon]:checked").length;
+  const b = document.querySelector('[data-com-modal="guardar-monedas"]');
+  if (b) { b.textContent = `Pasar a colones (${n})`; b.disabled = !n; }
+}
+async function comGuardarMonedas() {
+  const tc = Number($("cmTc").value) || 0;
+  if (!(tc > 0)) return avisar("Escriba el tipo de cambio.", "error");
+  const ids = [...document.querySelectorAll("[data-com-mon]:checked")].map((c) => Number(c.dataset.comMon));
+  if (!ids.length) return avisar("Marque al menos una venta.", "error");
+  // Cambió el costo: hay que volver a revisarlas contra el sistema de ventas
+  const { error } = await db.from("com_ventas").update({ neto_moneda: "CRC", tipo_cambio: tc, revisada_en: null, revisada_por: null }).in("id", ids);
+  if (error) return fallo(error, "No se pudieron actualizar las monedas.");
+  stfCerrarModal();
+  avisar(`${ids.length} venta(s) pasadas a colones (TC ${comTcTxt(tc)}).`);
   await comCargar(); comPintar();
 }
 async function comBorrarVenta(id) {
@@ -931,13 +1004,13 @@ async function comExcel() {
   const ws = wb.addWorksheet(comNombreMes(m));
   ws.columns = [
     ["Fecha", 12], ["Orden", 10], ["Proveedor", 24], ["Actividad", 32], ["Cliente", 22], ["Vendedor", 26], ["Tipo", 14], ["Estado", 12], ["Pax", 6],
-    ["Rack", 10], ["Neto", 10], ["Total", 11], ["Costo", 11], ["IVA", 10], ["Datáfono", 10], ["Sin impuestos", 13], ["Ganancia", 11], ["Com. vendedor", 13], ["Utilidad empresa", 15], ["Forma de pago", 13], ["Revisada", 18]
+    ["Rack", 10], ["Neto", 10], ["Total", 11], ["Costo", 11], ["IVA", 10], ["Datáfono", 10], ["Sin impuestos", 13], ["Ganancia", 11], ["Com. vendedor", 13], ["Utilidad empresa", 15], ["Forma de pago", 13], ["Revisada", 18], ["Moneda del neto", 14], ["Tipo de cambio", 13]
   ].map(([header, width]) => ({ header, width }));
   ws.getRow(1).font = { bold: true };
   for (const v of comVentasMes(m.id)) {
     ws.addRow([v.fecha ? new Date(v.fecha + "T12:00:00") : null, v.orden, v.proveedor, v.actividad, v.cliente, v.persona_id ? comNombrePersona(v.persona_id) : v.vendedor_texto,
       COM_TIPOS[v.tipo] || v.estado_original || "", { valida: "Válida", revisar: "Por revisar", no_pagar: "No se paga" }[v.estado], n2(v.pax), n2(v.rack), n2(v.neto),
-      v.total_rack, v.total_neto, v.iva, v.datafono, v.sin_iva, v.ganancia, v.com_vendedor, v.com_empresa, v.forma === "efectivo" ? "Efectivo" : v.forma === "deposito" ? "Depósito" : "", v.revisada_en ? fechaHora(v.revisada_en) : ""]);
+      v.total_rack, v.total_neto, v.iva, v.datafono, v.sin_iva, v.ganancia, v.com_vendedor, v.com_empresa, v.forma === "efectivo" ? "Efectivo" : v.forma === "deposito" ? "Depósito" : "", v.revisada_en ? fechaHora(v.revisada_en) : "", v.neto_moneda === "CRC" ? "Colones" : "Dólares", v.neto_moneda === "CRC" ? n2(v.tipo_cambio) : null]);
   }
   ws.getColumn(1).numFmt = "dd/mm/yyyy";
   for (let c = 10; c <= 19; c++) ws.getColumn(c).numFmt = "#,##0.00";
@@ -1063,6 +1136,7 @@ function comArmarImporte() {
       vendedor_texto: vendedor, persona_id: comBuscarPersona(vendedor), orden: c("orden") ? String(c("orden")).trim() : null,
       tipo, estado: tipo ? "valida" : "revisar", estado_original: tipoTxt || null, pax, rack: Math.round(rack * 10000) / 10000, neto: comNumero(c("neto"))
     };
+    if (comPareceColones(v) && com.tcDefault > 0) { v.neto_moneda = "CRC"; v.tipo_cambio = com.tcDefault; }
     v.duplicada = existentes.has([v.orden, v.actividad, v.cliente, v.pax, v.rack].map(comNorm).join("|"));
     v.otroMes = v.fecha && Number(v.fecha.slice(5, 7)) !== m.mes;
     filas.push(v);
@@ -1076,6 +1150,7 @@ function comFormImporte() {
   const porTipo = (t) => nuevas.filter((f) => f.tipo === t).length;
   const revisar = nuevas.filter((f) => f.estado === "revisar");
   const otroMes = nuevas.filter((f) => f.otroMes).length;
+  const enColones = nuevas.filter((f) => f.neto_moneda === "CRC").length;
   const vendedores = stf.personas.filter((p) => p.departamento === "Operaciones" || p.departamento === "Administración").sort((a, b) => a.nombre.localeCompare(b.nombre));
   comModal(comNombreMes(m), "Importar ventas", `
     <p class="nota">Archivo: <strong>${escapar(I.archivo)}</strong></p>
@@ -1084,6 +1159,7 @@ function comFormImporte() {
       <li><strong>${nuevas.length}</strong> ventas nuevas: ${porTipo("cash")} Cash · ${porTipo("cash_facturado")} Cash facturado · ${porTipo("tc")} TC</li>
       ${I.filas.length - nuevas.length ? `<li>${I.filas.length - nuevas.length} ya estaban en el mes y no se vuelven a agregar.</li>` : ""}
       ${revisar.length ? `<li>⚠️ <strong>${revisar.length}</strong> quedan <strong>por revisar</strong> (${[...new Set(revisar.map((f) => f.estado_original || "sin tipo"))].map(escapar).join(", ")}): no suman comisión hasta que usted decida.</li>` : ""}
+      ${enColones ? `<li>💱 <strong>${enColones}</strong> venta(s) traen el costo en colones: se convierten con el tipo de cambio ${comTcTxt(com.tcDefault)}. Puede cambiarlo después en cada venta.</li>` : ""}
       ${otroMes ? `<li>⚠️ ${otroMes} venta(s) tienen fecha de otro mes. Revise que sea el archivo correcto.</li>` : ""}
     </ul>
     ${sinPersona.length ? `
@@ -1130,6 +1206,7 @@ $("staffContenido").addEventListener("click", (e) => {
     "cerrar": () => comCerrar(m),
     "reabrir": () => comReabrir(m),
     "eliminar-mes": () => comEliminarMes(m),
+    "revisar-monedas": () => comFormMonedas(),
     "nueva-venta": () => comFormVenta(),
     "editar-venta": () => comFormVenta(com.ventas.find((v) => v.id === Number(b.dataset.id))),
     "borrar-venta": () => comBorrarVenta(b.dataset.id),
@@ -1174,6 +1251,7 @@ document.addEventListener("click", (e) => {
   const a = b.dataset.comModal;
   const acciones = {
     "guardar-venta": () => comGuardarVenta(b.dataset.id ? Number(b.dataset.id) : null),
+    "guardar-monedas": () => comGuardarMonedas(),
     "guardar-pago": () => comGuardarPago(b.dataset.forma, b.dataset.persona),
     "importar": () => comConfirmarImporte(),
     "ver-archivo": () => comVerArchivo(b.dataset.ruta),
@@ -1187,9 +1265,12 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("input", (e) => {
   if ($("staffModal").hidden) return;
-  if (["cvTipo", "cvPax", "cvRack", "cvNeto"].includes(e.target.id)) comPrevisualizarVenta();
+  if (e.target.id === "cmTc") comPintarMonedas();
+  if (["cvTipo", "cvPax", "cvRack", "cvNeto", "cvTc"].includes(e.target.id)) comPrevisualizarVenta();
 });
 document.addEventListener("change", (e) => {
-  if (e.target.id === "cvTipo") comPrevisualizarVenta();
+  if (e.target.id === "cvTipo" || e.target.id === "cvMoneda") comPrevisualizarVenta();
+  if (e.target.dataset.comMonTodas !== undefined) document.querySelectorAll("[data-com-mon]").forEach((c) => { c.checked = e.target.checked; });
+  if (e.target.id === "cmTc" || e.target.dataset.comMon !== undefined || e.target.dataset.comMonTodas !== undefined) comPintarMonedas();
   if (e.target.id === "comImpHoja") { com.importe.hoja = Number(e.target.value); comArmarImporte(); comFormImporte(); }
 });
