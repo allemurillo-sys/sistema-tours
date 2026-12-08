@@ -1010,17 +1010,20 @@ async function comLeerArchivo(archivo) {
   });
   if (!hojas.length) return avisar("No encontré las columnas del reporte (Vendedor, Tipo, Rack, Neto…). Revise el archivo.", "error");
   com.importe = { archivo: archivo.name, hojas: hojas.map((h) => h.ws.name), hoja: 0, datos: hojas, filas: [] };
-  // Si hay varias hojas, se propone la del mes del reporte
+  // Varias hojas: si alguna se llama como el mes del reporte se propone esa;
+  // si no (p. ej. una hoja por vendedor), se importan todas juntas (-1).
   const iMes = hojas.findIndex((h) => comNorm(h.ws.name).startsWith(comNorm(MESES[m.mes - 1]).slice(0, 3)));
-  com.importe.hoja = iMes >= 0 ? iMes : 0;
+  com.importe.hoja = hojas.length === 1 ? 0 : iMes >= 0 ? iMes : -1;
   comArmarImporte();
   comFormImporte();
 }
 function comArmarImporte() {
   const m = comMes(com.actual);
-  const { ws, fila, col } = com.importe.datos[com.importe.hoja];
+  const I = com.importe;
+  const elegidas = I.hoja === -1 ? I.datos : [I.datos[I.hoja]];
   const existentes = new Set(comVentasMes(m.id).map((v) => [v.orden, v.actividad, v.cliente, n2(v.pax), n2(v.rack)].map(comNorm).join("|")));
   const filas = [];
+  for (const { ws, fila, col } of elegidas)
   for (let r = fila + 1; r <= ws.rowCount; r++) {
     const vals = ws.getRow(r).values || [];
     const c = (k) => (col[k] ? comValorCelda(vals[col[k]]) : null);
@@ -1052,7 +1055,7 @@ function comFormImporte() {
   const vendedores = stf.personas.filter((p) => p.departamento === "Operaciones" || p.departamento === "Administración").sort((a, b) => a.nombre.localeCompare(b.nombre));
   comModal(comNombreMes(m), "Importar ventas", `
     <p class="nota">Archivo: <strong>${escapar(I.archivo)}</strong></p>
-    ${I.hojas.length > 1 ? `<label>Hoja del archivo <select id="comImpHoja">${I.hojas.map((h, i) => `<option value="${i}" ${i === I.hoja ? "selected" : ""}>${escapar(h)}</option>`).join("")}</select></label>` : ""}
+    ${I.hojas.length > 1 ? `<label>Hoja del archivo <select id="comImpHoja"><option value="-1" ${I.hoja === -1 ? "selected" : ""}>Todas las hojas (${I.hojas.length}): ${escapar(I.hojas.join(", "))}</option>${I.hojas.map((h, i) => `<option value="${i}" ${i === I.hoja ? "selected" : ""}>${escapar(h)}</option>`).join("")}</select></label>` : ""}
     <ul class="pla-lista">
       <li><strong>${nuevas.length}</strong> ventas nuevas: ${porTipo("cash")} Cash · ${porTipo("cash_facturado")} Cash facturado · ${porTipo("tc")} TC</li>
       ${I.filas.length - nuevas.length ? `<li>${I.filas.length - nuevas.length} ya estaban en el mes y no se vuelven a agregar.</li>` : ""}
