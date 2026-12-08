@@ -272,6 +272,7 @@ function htmlComMes(m) {
         ${m.historico ? "" : m.estado === "abierto"
           ? `<button type="button" class="btn primario" data-com-accion="cerrar">Cerrar mes</button>`
           : `<button type="button" class="btn" data-com-accion="reabrir">Reabrir</button>`}
+        ${ed ? `<button type="button" class="btn peligro" data-com-accion="eliminar-mes">Eliminar reporte</button>` : ""}
       </span>
     </div>
     ${m.historico ? "" : `<p class="nota">Cálculo del mes: IVA ${p.iva}% incluido en el precio · datáfono ${p.datafono}% (TC) · vendedor ${p.vendedor}% de la ganancia.${m.estado === "cerrado" ? ` Cerrado el ${fechaHora(m.cerrado_en)}.` : ""}</p>`}
@@ -391,6 +392,29 @@ async function comReabrir(m) {
   if (!confirm(`¿Reabrir ${comNombreMes(m)} para hacer cambios?`)) return;
   const { error } = await db.from("com_meses").update({ estado: "abierto", cerrado_en: null, cerrado_por: null }).eq("id", m.id);
   if (error) return fallo(error);
+  await comCargar(); comPintar();
+}
+// Eliminar el reporte del mes completo (solo abierto y sin pagos registrados).
+// Las ventas se borran en cascada; los cargos rebajados en el mes vuelven a "pendiente".
+async function comEliminarMes(m) {
+  if (!comEditable(m)) return avisar("Solo se puede eliminar un reporte abierto. Reábralo primero.", "error");
+  const pagos = com.pagos.filter((p) => p.mes_id === m.id);
+  if (pagos.length) return avisar(`Este reporte tiene ${pagos.length} pago(s) registrado(s). Anúlelos primero (en el resumen por vendedor) y luego elimine el reporte.`, "error");
+  const ventas = comVentasMes(m.id).length;
+  const cargos = com.cargos.filter((g) => g.estado === "rebajado" && g.mes_id === m.id);
+  const txt = prompt(`Se eliminará el reporte de ${comNombreMes(m)} con sus ${ventas} venta(s)` +
+    (cargos.length ? ` y ${cargos.length} cargo(s) rebajado(s) volverán a quedar pendientes` : "") +
+    `. Esto no se puede deshacer.\n\nPara confirmar escriba ELIMINAR:`);
+  if (txt === null) return;
+  if (txt.trim().toUpperCase() !== "ELIMINAR") return avisar("No se eliminó: no escribió ELIMINAR.", "error");
+  for (const g of cargos) {
+    const r = await db.rpc("rebajar_cargo", { p_id: g.id, p_mes: null, p_forma: null });
+    if (r.error) return fallo(r.error, "No se pudo liberar un cargo rebajado.");
+  }
+  const { error } = await db.from("com_meses").delete().eq("id", m.id);
+  if (error) return fallo(error, "No se pudo eliminar el reporte.");
+  com.actual = null;
+  avisar(`Reporte de ${comNombreMes(m)} eliminado.`);
   await comCargar(); comPintar();
 }
 
@@ -1105,6 +1129,7 @@ $("staffContenido").addEventListener("click", (e) => {
     "guardar-ajustes": () => comGuardarAjustes(),
     "cerrar": () => comCerrar(m),
     "reabrir": () => comReabrir(m),
+    "eliminar-mes": () => comEliminarMes(m),
     "nueva-venta": () => comFormVenta(),
     "editar-venta": () => comFormVenta(com.ventas.find((v) => v.id === Number(b.dataset.id))),
     "borrar-venta": () => comBorrarVenta(b.dataset.id),
