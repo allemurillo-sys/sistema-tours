@@ -82,20 +82,20 @@ function comCodigosMes(m, grupos = comPorVendedor(m.id)) {
 //  El efectivo se entrega en dólares exactos: los centavos pasan al depósito (traslado TR),
 //  así el vendedor recibe el total de su comisión. Si ya hay un pago registrado, el traslado
 //  sale de ese pago (lo que realmente se entregó o depositó).
-const r2 = (x) => Math.round(x * 100) / 100;
+const comR2 = (x) => Math.round(x * 100) / 100;
 function comMontosPago(m, g) {
   const pid = g.persona_id;
   const cEf = pid ? comTotalCargos(m.id, pid, "efectivo") : 0, cDep = pid ? comTotalCargos(m.id, pid, "deposito") : 0;
-  const efNeto = r2(g.t.efectivo - cEf), depNeto = r2(g.t.deposito - cDep);
+  const efNeto = comR2(g.t.efectivo - cEf), depNeto = comR2(g.t.deposito - cDep);
   let traslado = 0;
   if (!m.historico && pid && efNeto > 0) {
     const pEf = comPago(m.id, pid, "efectivo"), pDep = comPago(m.id, pid, "deposito");
     const centavos = (d) => (d > 0.004 && d < 1 ? d : 0);
-    if (pEf) traslado = centavos(r2(efNeto - n2(pEf.monto)));
-    else if (pDep) traslado = centavos(r2(n2(pDep.monto) - depNeto));
-    else traslado = r2(efNeto - Math.floor(efNeto + 1e-9));
+    if (pEf) traslado = centavos(comR2(efNeto - n2(pEf.monto)));
+    else if (pDep) traslado = centavos(comR2(n2(pDep.monto) - depNeto));
+    else traslado = comR2(efNeto - Math.floor(efNeto + 1e-9));
   }
-  const efectivo = r2(efNeto - traslado), deposito = r2(depNeto + traslado);
+  const efectivo = comR2(efNeto - traslado), deposito = comR2(depNeto + traslado);
   return { cEf, cDep, efNeto, depNeto, traslado, efectivo, deposito };
 }
 const comChipTipo = (tipo, txt) => `<span class="stf-chip ${COM_ID_CLASE[tipo]}">${txt ?? COM_ID_TIPO[tipo]}</span>`;
@@ -1245,7 +1245,7 @@ function comHojaReporte(wb, m) {
     ["Comisión total de vendedores", { formula: `H${filaTotalTipos}` }],
     ["  A entregar en efectivo (EF)", { formula: `H${i1}` }],
     ["  A depositar (TC + CF)", { formula: `H${i1 + 1}+H${i1 + 2}` }],
-    ["  Centavos trasladados del efectivo al depósito", r2(trasladoTotal)],
+    ["  Centavos trasladados del efectivo al depósito", comR2(trasladoTotal)],
     ["      de TC", { formula: `H${i1 + 2}` }],
     ["      de Cash facturado (CF)", { formula: `H${i1 + 1}` }],
     ["Comisiones pagadas", f2 >= i2 ? { formula: `J${filaTotalVend}` } : 0],
