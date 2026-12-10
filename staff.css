@@ -462,3 +462,33 @@ body.solo-horario #grupoReservas { display: none !important; }
 .cie-mesnav input { width: auto; }
 .cie-filtros label select, .cie-filtros label input[type="month"] { width: auto; }
 .pla-tabla td .stf-chip { vertical-align: middle; }
+
+/* ===== Comisiones: identificadores EF / TC / CF y "Pagos a realizar" ===== */
+.stf-chip.ef { background: #DCEFE2; color: #14532D; }
+.stf-chip.tc { background: #DBE7FB; color: #1E3A8A; }
+.stf-chip.cf { background: #FDE7C7; color: #7C3D00; }
+.com-cod { display: block; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .74rem; color: #45535A; white-space: nowrap; }
+dd.com-cod { display: inline; font-size: .9rem; }
+.com-desglose { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; justify-content: flex-end; font-size: .82rem; color: var(--gris); margin-top: 4px; }
+.stf-fila-tit .com-desglose { justify-content: flex-start; margin-top: 0; }
+td.num .com-desglose { display: flex; }
+.com-pagos { border: 2px solid var(--verde); }
+.com-pagos-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.com-pago-vend { border: 1px solid var(--linea); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; background: var(--blanco); }
+.com-pago-vend h4 { margin: 0; font-size: 1rem; }
+.com-pago-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.com-pago { border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.com-pago.ef { background: #EEF7F1; }
+.com-pago.dep { background: #EEF3FC; }
+.com-pago .com-desglose { justify-content: flex-start; margin-top: 0; }
+.com-pago-tit { font-size: .74rem; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; color: #33433B; }
+.com-pago b { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.com-pago small { color: var(--gris); }
+.com-pago-total { display: flex; justify-content: space-between; margin: 0; padding-top: 8px; border-top: 1px dashed var(--linea); }
+.com-pagos-tot { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 12px 0 0; padding: 10px 14px; border-radius: 10px; background: #F4F7F5; }
+.com-desglose-caja { background: #F4F7F5; border-radius: 10px; padding: 10px 14px; margin: 8px 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.com-desglose-caja > div { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.com-desglose-caja .com-cod { display: inline; margin-left: 4px; }
+.com-desglose-caja .total { border-top: 1px solid var(--linea); padding-top: 6px; font-weight: 800; }
+.com-recibo-tabla tr.com-subtotal td { font-weight: 700; background: #F1F5F3; }
+@media (max-width: 560px) { .com-pago-dos { grid-template-columns: 1fr; } }
