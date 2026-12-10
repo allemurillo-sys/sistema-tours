@@ -78,3 +78,12 @@ end $$;
 
 revoke all on function public.com_mi_reporte(), public.com_iniciales(text) from public, anon;
 grant execute on function public.com_mi_reporte() to authenticated;
+
+-- ---------- Cambio: solo Operaciones, activo para todo el rol (10-dic-2026) ----------
+insert into public.permisos_rol (rol, permiso, permitido) values ('operaciones', 'mis_comisiones', true)
+on conflict (rol, permiso) do update set permitido = true;
+update public.permisos_catalogo
+   set detalle = 'Solo usuarios de Operaciones (activo para todo el rol). Ven sus ventas y comisiones del mes pendiente de pago (último mes cerrado) y el estado de sus pagos. Necesitan su ficha de Staff vinculada a su usuario.'
+ where clave = 'mis_comisiones';
+-- com_mi_reporte() además exige: perfiles.rol = 'operaciones' y activo
+-- (se volvió a crear la función con esa condición en la primera validación)

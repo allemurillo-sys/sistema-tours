@@ -1,6 +1,7 @@
 // =====================================================
 // STAFF › MIS COMISIONES (vista del vendedor)
-//  · Permiso «mis_comisiones» + ficha de Staff vinculada al usuario.
+//  · Solo usuarios de Operaciones (permiso «mis_comisiones», activo para todo el rol)
+//    + ficha de Staff vinculada al usuario.
 //  · Solo SUS ventas del mes pendiente = el último mes cerrado
 //    (se ve desde que se cierra hasta que se cierra el mes siguiente).
 //  · Solo lectura. Sin costo, IVA, ganancia ni utilidad de la empresa.
@@ -10,7 +11,7 @@
 // =====================================================
 
 const mc = { datos: null, filtro: "todas" };
-const mcVe = () => app.yo?.rol !== "administrador" && app.permisos.has("mis_comisiones");
+const mcVe = () => app.yo?.rol === "operaciones" && app.permisos.has("mis_comisiones");   // solo Operaciones
 
 async function mcAbrir(recargar = false) {
   if (!mcVe()) { $("staffContenido").innerHTML = ""; return; }

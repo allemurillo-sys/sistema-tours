@@ -361,7 +361,7 @@ async function recargarPerfil() {
   const admin = perfil.rol === "administrador";
   $("btnMenuPersonal").hidden = !(admin || app.permisos.has("ver_perfiles_staff"));
   $("btnMenuChat").hidden = !(admin || app.permisos.has("chat"));
-  $("btnMenuMisComisiones").hidden = admin || !app.permisos.has("mis_comisiones");
+  $("btnMenuMisComisiones").hidden = perfil.rol !== "operaciones" || !app.permisos.has("mis_comisiones");
   // Ama de llaves (sección limpieza/ del mismo sitio, misma sesión)
   const hv = typeof CONFIG !== "undefined" && CONFIG.moduloAmaLlaves;
   const hvTiene = (k) => admin || app.permisos.has(k);
