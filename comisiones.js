@@ -65,7 +65,7 @@ function comInicialesGrupos(grupos) {
 }
 // Códigos de un grupo (vendedor): pagos y una por cada línea válida, numeradas por tipo y fecha
 function comCodigos(pref, ini, g) {
-  const c = { ef: `${pref}-${ini}-EF`, dep: `${pref}-${ini}-DEP`, tc: `${pref}-${ini}-TC`, cf: `${pref}-${ini}-CF`, linea: new Map() };
+  const c = { ef: `${pref}-${ini}-EF`, dep: `${pref}-${ini}-DEP`, tc: `${pref}-${ini}-TC`, cf: `${pref}-${ini}-CF`, tr: `${pref}-${ini}-TR`, linea: new Map() };
   const n = { cash: 0, cash_facturado: 0, tc: 0 };
   g.ventas.filter((v) => v.estado === "valida" && COM_ID_TIPO[v.tipo])
     .sort((a, b) => String(a.fecha || "").localeCompare(String(b.fecha || "")) || a.id - b.id)
@@ -77,6 +77,26 @@ function comCodigosMes(m, grupos = comPorVendedor(m.id)) {
   const ini = comInicialesGrupos(grupos), pref = comPrefijoMes(m), out = new Map();
   grupos.forEach((g) => { const k = g.persona_id ?? `?${g.texto}`; out.set(k, comCodigos(pref, ini.get(k), g)); });
   return out;
+}
+// ---------- Montos a pagar con traslado de centavos ----------
+//  El efectivo se entrega en dólares exactos: los centavos pasan al depósito (traslado TR),
+//  así el vendedor recibe el total de su comisión. Si ya hay un pago registrado, el traslado
+//  sale de ese pago (lo que realmente se entregó o depositó).
+const r2 = (x) => Math.round(x * 100) / 100;
+function comMontosPago(m, g) {
+  const pid = g.persona_id;
+  const cEf = pid ? comTotalCargos(m.id, pid, "efectivo") : 0, cDep = pid ? comTotalCargos(m.id, pid, "deposito") : 0;
+  const efNeto = r2(g.t.efectivo - cEf), depNeto = r2(g.t.deposito - cDep);
+  let traslado = 0;
+  if (!m.historico && pid && efNeto > 0) {
+    const pEf = comPago(m.id, pid, "efectivo"), pDep = comPago(m.id, pid, "deposito");
+    const centavos = (d) => (d > 0.004 && d < 1 ? d : 0);
+    if (pEf) traslado = centavos(r2(efNeto - n2(pEf.monto)));
+    else if (pDep) traslado = centavos(r2(n2(pDep.monto) - depNeto));
+    else traslado = r2(efNeto - Math.floor(efNeto + 1e-9));
+  }
+  const efectivo = r2(efNeto - traslado), deposito = r2(depNeto + traslado);
+  return { cEf, cDep, efNeto, depNeto, traslado, efectivo, deposito };
 }
 const comChipTipo = (tipo, txt) => `<span class="stf-chip ${COM_ID_CLASE[tipo]}">${txt ?? COM_ID_TIPO[tipo]}</span>`;
 // Celda de depósito: total, desglose TC / CF y su código
@@ -178,41 +198,47 @@ function comPintar() {
 function htmlComPagosRealizar(grupos, t, codigos, m = null) {
   const lista = grupos.filter((g) => g.t.vendedor || g.t.efectivo || g.t.deposito);
   if (!lista.length) return "";
-  const estado = (g, forma) => {
+  // Montos a pagar: en un mes, con cargos y traslado de centavos; en un rango, la comisión tal cual
+  const montos = (g) => m ? comMontosPago(m, g) : { cEf: 0, cDep: 0, traslado: 0, efNeto: g.t.efectivo, depNeto: g.t.deposito, efectivo: g.t.efectivo, deposito: g.t.deposito };
+  const estado = (g, forma, mt) => {
     if (!m || !g.persona_id) return "";
     const pg = comPago(m.id, g.persona_id, forma);
     if (pg) return `<span class="stf-chip ok">✓ Pagado ${fechaCorta(pg.fecha)} · ${usd(pg.monto)}</span>`;
-    if (Math.abs(g.t[forma]) < 0.005) return `<span class="stf-chip gris">Nada que pagar</span>`;
+    if (Math.abs(mt[forma]) < 0.005) return `<span class="stf-chip gris">Nada que pagar</span>`;
     return `<span class="stf-chip alerta">○ Pendiente</span>`;
   };
-  const cargos = (g, forma) => {
-    if (!m || !g.persona_id) return "";
-    const c = comTotalCargos(m.id, g.persona_id, forma);
-    return c ? `<small>Menos cargos por cancelaciones ${usd(c)} = <strong>${usd(g.t[forma] - c)}</strong></small>` : "";
-  };
+  const tot = { efectivo: 0, deposito: 0, traslado: 0 };
   const tarjetas = lista.map((g) => {
     const cod = codigos.get(g.persona_id ?? `?${g.texto}`);
+    const mt = montos(g);
+    tot.efectivo += mt.efectivo; tot.deposito += mt.deposito; tot.traslado += mt.traslado;
+    const tr = mt.traslado > 0;
     return `
       <div class="com-pago-vend">
         <h4>${escapar(g.persona_id ? comNombrePersona(g.persona_id) : g.texto)}</h4>
         <div class="com-pago-dos">
           <div class="com-pago ef">
             <span class="com-pago-tit">💵 Efectivo a entregar</span>
-            <b>${usd(g.t.efectivo)}</b>
+            <b>${usd(mt.efectivo)}</b>
             <span class="com-desglose">${comChipTipo("cash", `EF ${usd(g.t.efectivo)}`)}</span>
             <small class="com-cod">${cod.ef}</small>
-            ${cargos(g, "efectivo")}${estado(g, "efectivo")}
+            ${mt.cEf ? `<small>Menos cargos por cancelaciones ${usd(mt.cEf)}</small>` : ""}
+            ${tr ? `<span class="com-traslado">↘ ${usd(mt.traslado)} trasladados al depósito <small class="com-cod">${cod.tr}</small></span>` : ""}
+            ${estado(g, "efectivo", mt)}
           </div>
           <div class="com-pago dep">
             <span class="com-pago-tit">🏦 Depósito a transferir</span>
-            <b>${usd(g.t.deposito)}</b>
+            <b>${usd(mt.deposito)}</b>
             ${comDesgloseDep(g.t, cod.dep)}
-            ${cargos(g, "deposito")}${estado(g, "deposito")}
+            ${mt.cDep ? `<small>Menos cargos por cancelaciones ${usd(mt.cDep)}</small>` : ""}
+            ${tr ? `<span class="com-traslado">＋ ${usd(mt.traslado)} traslado del efectivo <small class="com-cod">${cod.tr}</small></span>` : ""}
+            ${estado(g, "deposito", mt)}
           </div>
         </div>
-        <p class="com-pago-total"><span>Total a pagar</span><strong>${usd(g.t.vendedor)}</strong></p>
+        <p class="com-pago-total"><span>Total a pagar${tr ? ` (${usd(mt.efectivo)} + ${usd(mt.deposito)})` : ""}</span><strong>${usd(mt.efectivo + mt.deposito)}</strong></p>
       </div>`;
   }).join("");
+  if (!m) { tot.efectivo = t.efectivo; tot.deposito = t.deposito; }
   return `
     <div class="det-seccion sin-margen com-pagos">
       <div class="stf-fila-tit">
@@ -220,7 +246,8 @@ function htmlComPagosRealizar(grupos, t, codigos, m = null) {
         <span class="nota">Cash → se entrega en efectivo · Cash facturado + TC → se paga por depósito</span>
       </div>
       <div class="com-pagos-grid">${tarjetas}</div>
-      <p class="com-pagos-tot"><span>Total efectivo a entregar: <strong>${usd(t.efectivo)}</strong></span><span>Total a depositar: <strong>${usd(t.deposito)}</strong> (TC ${usd(t.tc)} + CF ${usd(t.cf)})</span><span>Total comisiones: <strong>${usd(t.vendedor)}</strong></span></p>
+      <p class="com-pagos-tot"><span>Total efectivo a entregar: <strong>${usd(tot.efectivo)}</strong></span><span>Total a depositar: <strong>${usd(tot.deposito)}</strong> (TC ${usd(t.tc)} + CF ${usd(t.cf)}${tot.traslado > 0.004 ? ` + traslados del efectivo ${usd(tot.traslado)}` : ""})</span><span>Total comisiones: <strong>${usd(t.vendedor)}</strong></span></p>
+      ${m ? `<p class="nota">El efectivo se entrega en dólares exactos: los centavos se trasladan al depósito del mismo vendedor (código …-TR), así recibe el total de su comisión.</p>` : ""}
     </div>`;
 }
 
@@ -290,7 +317,7 @@ function htmlComLista() {
     const t = comTotales(comVentasMes(m.id));
     const rv = comRevision(comVentasMes(m.id));
     const grupos = comPorVendedor(m.id).filter((g) => g.persona_id);
-    const pend = m.historico ? null : grupos.reduce((s, g) => s + ["efectivo", "deposito"].filter((f) => g.t[f] > 0 && !comPago(m.id, g.persona_id, f)).length, 0);
+    const pend = m.historico ? null : grupos.reduce((s, g) => s + ["efectivo", "deposito"].filter((f) => comMontosPago(m, g)[f] > 0.004 && !comPago(m.id, g.persona_id, f)).length, 0);
     return `
       <tr>
         <td><button type="button" class="enlace" data-com-accion="abrir" data-id="${m.id}"><strong>${comNombreMes(m)}</strong></button>${m.historico ? `<small>Del Excel</small>` : ""}</td>
@@ -371,10 +398,11 @@ function htmlComMes(m) {
 
   const filasVend = grupos.map((g) => {
     const cod = codigos.get(g.persona_id ?? `?${g.texto}`);
+    const mtV = comMontosPago(m, g);
     const celdaPago = (forma) => {
       if (m.historico) return `<td class="centro"><small>—</small></td>`;
-      const monto = g.t[forma];
       if (!g.persona_id) return `<td class="centro"><small>Asigne el vendedor</small></td>`;
+      const monto = comMontosPago(m, g)[forma];
       const pg = comPago(m.id, g.persona_id, forma);
       if (pg) return `<td class="centro"><span class="stf-chip ok">✓ Pagado ${fechaCorta(pg.fecha)}</span><br><button type="button" class="enlace" data-com-accion="ver-pago" data-id="${pg.id}">Ver pago</button></td>`;
       if (Math.abs(monto) < 0.005) return `<td class="centro"><small>Nada que pagar</small></td>`;
@@ -384,9 +412,9 @@ function htmlComMes(m) {
       <tr>
         <th scope="row"><button type="button" class="enlace" data-com-accion="filtrar" data-persona="${g.persona_id ?? ""}" data-texto="${escapar(g.texto)}">${escapar(g.persona_id ? comNombrePersona(g.persona_id) : g.texto)}</button>${g.persona_id ? "" : ` <span class="stf-chip alerta">Sin ficha</span>`}<small>${g.t.filas} venta${g.t.filas === 1 ? "" : "s"}${g.t.revisar ? ` · ${g.t.revisar} por revisar` : ""}</small></th>
         <td class="num">${usd(g.t.ventas)}</td>
-        <td class="num">${usd(g.t.efectivo)}<small class="com-cod">${cod.ef}</small></td>
+        <td class="num">${usd(g.t.efectivo)}<small class="com-cod">${cod.ef}</small>${mtV.traslado ? `<small class="com-traslado">Entregar ${usd(mtV.efectivo)} · ${usd(mtV.traslado)} → depósito</small>` : ""}</td>
         ${celdaPago("efectivo")}
-        <td class="num"><strong>${usd(g.t.deposito)}</strong>${comDesgloseDep(g.t, cod.dep)}</td>
+        <td class="num"><strong>${usd(g.t.deposito)}</strong>${comDesgloseDep(g.t, cod.dep)}${mtV.traslado ? `<small class="com-traslado">+ ${usd(mtV.traslado)} del efectivo = ${usd(mtV.deposito)}</small>` : ""}</td>
         ${celdaPago("deposito")}
         <td class="num"><strong>${usd(g.t.vendedor)}</strong></td>
         <td class="num">${usd(g.t.empresa)}</td>
@@ -732,18 +760,27 @@ async function comDecidir(id, cambios) {
 function comFormPago(forma, personaId) {
   const m = comMes(com.actual);
   const g = comPorVendedor(m.id).find((x) => x.persona_id === Number(personaId));
-  const cargos = comTotalCargos(m.id, personaId, forma);
-  const monto = Math.round((g.t[forma] - cargos) * 100) / 100;
+  const mt = comMontosPago(m, g);
+  const cargos = forma === "efectivo" ? mt.cEf : mt.cDep;
+  const monto = mt[forma];
   const cod = comCodigosMes(m).get(Number(personaId));
   const desglose = forma === "deposito" ? `
     <div class="com-desglose-caja">
       <div><span>${comChipTipo("tc")} Tarjeta <small class="com-cod">${cod.tc}</small></span><span>${usd(g.t.tc)}</span></div>
       <div><span>${comChipTipo("cash_facturado")} Cash facturado <small class="com-cod">${cod.cf}</small></span><span>${usd(g.t.cf)}</span></div>
       ${cargos ? `<div><span>Cargos por cancelaciones</span><span>−${usd(cargos)}</span></div>` : ""}
+      ${mt.traslado ? `<div><span>Traslado de centavos del efectivo <small class="com-cod">${cod.tr}</small></span><span>+${usd(mt.traslado)}</span></div>` : ""}
       <div class="total"><span>Monto a depositar</span><span>${usd(monto)}</span></div>
-    </div>` : "";
+    </div>` : `
+    <div class="com-desglose-caja">
+      <div><span>${comChipTipo("cash")} Comisión Cash <small class="com-cod">${cod.ef}</small></span><span>${usd(g.t.efectivo)}</span></div>
+      ${cargos ? `<div><span>Cargos por cancelaciones</span><span>−${usd(cargos)}</span></div>` : ""}
+      ${mt.traslado ? `<div><span>Centavos trasladados al depósito <small class="com-cod">${cod.tr}</small></span><span>−${usd(mt.traslado)}</span></div>` : ""}
+      <div class="total"><span>Efectivo a entregar</span><span>${usd(monto)}</span></div>
+    </div>
+    ${mt.traslado ? `<p class="nota">Los ${usd(mt.traslado)} se suman al depósito de este vendedor. Si cambia el monto aquí, el traslado se ajusta solo (solo centavos).</p>` : ""}`;
   comModal(`Registrar pago · ${COM_FORMA[forma]} · ${forma === "efectivo" ? cod.ef : cod.dep}`, escapar(comNombrePersona(personaId)), `
-    <p class="nota">Comisión de ${comNombreMes(m)} por ${forma === "efectivo" ? "ventas Cash" : "ventas Cash facturado + TC"}: <strong>${usd(g.t[forma])}</strong>${cargos && forma === "efectivo" ? ` · menos cargos por cancelaciones ${usd(cargos)} = <strong>${usd(monto)}</strong>` : ""}</p>
+    <p class="nota">Comisión de ${comNombreMes(m)} por ${forma === "efectivo" ? "ventas Cash" : "ventas Cash facturado + TC"}: <strong>${usd(g.t[forma])}</strong></p>
     ${desglose}
     <div class="com-form">
       <label>Monto pagado ($) <input id="cpMonto" type="number" step="0.01" value="${monto.toFixed(2)}"></label>
@@ -791,6 +828,7 @@ function comVerPago(id) {
       <dt>Mes</dt><dd>${comNombreMes(m)}</dd>
       ${cod ? `<dt>Identificador</dt><dd class="com-cod">${pg.forma === "efectivo" ? cod.ef : cod.dep}</dd>` : ""}
       <dt>Monto</dt><dd><strong>${usd(pg.monto)}</strong></dd>
+      ${g && cod && comMontosPago(m, g).traslado ? `<dt>Traslado</dt><dd>${pg.forma === "efectivo" ? `${usd(comMontosPago(m, g).traslado)} pasaron al depósito` : `Incluye ${usd(comMontosPago(m, g).traslado)} trasladados del efectivo`} <small class="com-cod">${cod.tr}</small></dd>` : ""}
       ${pg.forma === "deposito" && g && cod ? `<dt>Desglose</dt><dd>${comChipTipo("tc", `TC ${usd(g.t.tc)}`)} <small class="com-cod">${cod.tc}</small><br>${comChipTipo("cash_facturado", `CF ${usd(g.t.cf)}`)} <small class="com-cod">${cod.cf}</small></dd>` : ""}
       <dt>Fecha del pago</dt><dd>${fechaAnio(pg.fecha)}</dd>
       ${pg.banco ? `<dt>Banco</dt><dd>${escapar(pg.banco)}</dd>` : ""}
@@ -830,9 +868,11 @@ function comImprimirComprobante(personaId, soloForma = null) {
       .sort((a, b) => orden.indexOf(a.tipo) - orden.indexOf(b.tipo) || String(a.fecha || "").localeCompare(String(b.fecha || "")) || a.id - b.id);
     const pg = comPago(m.id, personaId, forma);
     const cargos = comCargosRebajados(m.id, personaId, forma);
-    const total = vs.reduce((s, v) => s + v.com_vendedor, 0) - cargos.reduce((s, x) => s + x.monto, 0);
-    const subtotales = forma === "deposito"
-      ? `<tr class="com-subtotal"><td colspan="5">Subtotal TC · ${cod.tc}</td><td></td><td class="num">${usd(g.t.tc)}</td></tr><tr class="com-subtotal"><td colspan="5">Subtotal Cash facturado · ${cod.cf}</td><td></td><td class="num">${usd(g.t.cf)}</td></tr>` : "";
+    const mt = comMontosPago(m, g);
+    const total = mt[forma];
+    const subtotales = (forma === "deposito"
+      ? `<tr class="com-subtotal"><td colspan="5">Subtotal TC · ${cod.tc}</td><td></td><td class="num">${usd(g.t.tc)}</td></tr><tr class="com-subtotal"><td colspan="5">Subtotal Cash facturado · ${cod.cf}</td><td></td><td class="num">${usd(g.t.cf)}</td></tr>` : "")
+      + (mt.traslado ? `<tr class="com-subtotal"><td colspan="5">${forma === "efectivo" ? "Centavos trasladados al depósito (el efectivo se entrega en dólares exactos)" : "Traslado de centavos desde el pago en efectivo"}</td><td>${cod.tr}</td><td class="num">${forma === "efectivo" ? "−" : "+"}${usd(mt.traslado)}</td></tr>` : "");
     const copia = (etiqueta) => `
       <div class="pla-recibo com-recibo">
         <div class="pla-recibo-cab"><div><strong>The House of Tours · Home Vacations CR</strong><br>Comprobante de pago de comisiones</div><div class="der">${etiqueta}<br>${comNombreMes(m)}<br>${forma === "efectivo" ? cod.ef : cod.dep}</div></div>
@@ -842,6 +882,7 @@ function comImprimirComprobante(personaId, soloForma = null) {
           ${subtotales}
           ${cargos.map((x) => `<tr><td>${fechaCorta(String(x.creado_en).slice(0, 10))}</td><td>${escapar(x.cotizaciones?.numero || "")}</td><td colspan="4">Cargo: ${escapar(x.motivo)}</td><td class="num">−${usd(x.monto)}</td></tr>`).join("")}</tbody></table>
         <p class="pla-recibo-neto"><span>Total ${forma === "efectivo" ? "entregado en efectivo" : "depositado"}</span><strong>${usd(pg ? pg.monto : total)}</strong></p>
+        ${mt.traslado ? `<p>Comisión total del mes: <strong>${usd(mt.efectivo + mt.deposito)}</strong> = efectivo ${usd(mt.efectivo)} + depósito ${usd(mt.deposito)} (incluye ${usd(mt.traslado)} trasladados del efectivo · ${cod.tr}).</p>` : ""}
         ${pg ? `<p>Fecha de pago: ${fechaAnio(pg.fecha)}${pg.banco ? ` · Banco: ${escapar(pg.banco)}` : ""}${pg.referencia ? ` · Comprobante: ${escapar(pg.referencia)}` : ""}</p>` : ""}
         <div class="pla-firmas"><span>Entregado por</span><span>Recibido conforme</span></div>
       </div>`;
@@ -853,7 +894,7 @@ function comImprimirReporte() {
   const m = comMes(com.actual);
   const grupos = comPorVendedor(m.id);
   comImprimirResumen(`Reporte de comisiones · ${comNombreMes(m)}`, m.estado === "cerrado" ? "Mes cerrado" : "Mes abierto (preliminar)",
-    comVentasMes(m.id), grupos, comCodigosMes(m, grupos));
+    comVentasMes(m.id), grupos, comCodigosMes(m, grupos), m);
 }
 function comImprimirRango() {
   const { desde, hasta } = com.rango;
@@ -862,11 +903,16 @@ function comImprimirRango() {
   const codigos = new Map(grupos.map((g) => { const k = g.persona_id ?? `?${g.texto}`; return [k, comCodigos(pref, ini.get(k), g)]; }));
   comImprimirResumen(`Comisiones · ${fechaAnio(desde)} – ${fechaAnio(hasta)}`, "Consulta por rango de fechas", ventas, grupos, codigos);
 }
-function comImprimirResumen(titulo, estado, ventas, grupos, codigos) {
+function comImprimirResumen(titulo, estado, ventas, grupos, codigos, m = null) {
   const t = comTotales(ventas);
+  const trTxt = (g, forma) => {
+    const mt = m && g.persona_id ? comMontosPago(m, g) : null;
+    if (!mt?.traslado) return "";
+    return forma === "efectivo" ? `<br><small>Entregar ${usd(mt.efectivo)} · ${usd(mt.traslado)} → dep.</small>` : `<br><small>+ ${usd(mt.traslado)} del efectivo = ${usd(mt.deposito)}</small>`;
+  };
   const filas = grupos.map((g) => {
     const cod = codigos.get(g.persona_id ?? `?${g.texto}`);
-    return `<tr><td>${escapar(g.persona_id ? comNombrePersona(g.persona_id) : g.texto)}</td><td class="num">${g.t.filas}</td><td class="num">${usd(g.t.ventas)}</td><td class="num">${usd(g.t.efectivo)}<br><small>${cod.ef}</small></td><td class="num">${usd(g.t.tc)}</td><td class="num">${usd(g.t.cf)}</td><td class="num"><strong>${usd(g.t.deposito)}</strong><br><small>${cod.dep}</small></td><td class="num">${usd(g.t.vendedor)}</td><td class="num">${usd(g.t.empresa)}</td></tr>`;
+    return `<tr><td>${escapar(g.persona_id ? comNombrePersona(g.persona_id) : g.texto)}</td><td class="num">${g.t.filas}</td><td class="num">${usd(g.t.ventas)}</td><td class="num">${usd(g.t.efectivo)}<br><small>${cod.ef}</small>${trTxt(g, "efectivo")}</td><td class="num">${usd(g.t.tc)}</td><td class="num">${usd(g.t.cf)}</td><td class="num"><strong>${usd(g.t.deposito)}</strong><br><small>${cod.dep}</small>${trTxt(g, "deposito")}</td><td class="num">${usd(g.t.vendedor)}</td><td class="num">${usd(g.t.empresa)}</td></tr>`;
   }).join("");
   stfImprimir(`
     <div class="com-reporte">
@@ -972,7 +1018,8 @@ function comDibujarImagen(m, g, grupo, excluidas) {
   const X = 40, W = 2 * X + cols.reduce((a, col) => a + col[1], 0), ALTO = { fila: 38, sub: 32, total: 38 };
   const pg = comPago(m.id, g.persona_id, grupo);
   const notas = excluidas.map((v) => `${v.orden || "s/n"} · ${v.actividad || ""} · ${v.cliente || ""} — ${v.estado === "no_pagar" ? "No se paga" : `Por revisar (${v.estado_original || "sin tipo"})`}`);
-  const H = 92 + 96 + 96 + 34 + items.reduce((s, i) => s + ALTO[i.k], 0) + 24 + (notas.length ? 30 + notas.length * 22 + 8 : 0) + 30 + 54;
+  const mt = comMontosPago(m, g);
+  const H = 92 + 96 + 96 + 34 + items.reduce((s, i) => s + ALTO[i.k], 0) + 24 + (notas.length ? 30 + notas.length * 22 + 8 : 0) + 30 + (mt.traslado ? 26 : 0) + 54;
 
   const esc = 2;
   const lienzo = document.createElement("canvas");
@@ -1080,8 +1127,15 @@ function comDibujarImagen(m, g, grupo, excluidas) {
   c.font = F(700, 15);
   c.fillStyle = pg ? "#2F6E4F" : "#8A3B12";
   const desg = dep ? ` (TC ${usd(g.t.tc)} + CF ${usd(g.t.cf)})` : "";
-  texto(pg ? `✓ ${dep ? "Depositado" : "Pagado en efectivo"} el ${fechaAnio(pg.fecha)}: ${usd(pg.monto)}${desg} · ${codPago}${pg.banco ? ` · ${pg.banco}` : ""}${pg.referencia ? ` · Comprobante ${pg.referencia}` : ""}` : `Pendiente de pago: ${usd(T.com)}${desg} · ${codPago}`, X, y + 16, W - 2 * X);
+  texto(pg ? `✓ ${dep ? "Depositado" : "Pagado en efectivo"} el ${fechaAnio(pg.fecha)}: ${usd(pg.monto)}${desg} · ${codPago}${pg.banco ? ` · ${pg.banco}` : ""}${pg.referencia ? ` · Comprobante ${pg.referencia}` : ""}` : `Pendiente de pago: ${usd(mt[grupo])}${desg} · ${codPago}`, X, y + 16, W - 2 * X);
   y += 30;
+  if (mt.traslado) {
+    c.font = F(600, 14); c.fillStyle = "#1E3A8A";
+    texto(dep
+      ? `＋ Incluye ${usd(mt.traslado)} trasladados del pago en efectivo (${cod.tr}): depósito ${usd(mt.depNeto)} + ${usd(mt.traslado)} = ${usd(mt.deposito)}`
+      : `↘ Comisión ${usd(mt.efectivo + mt.traslado)}: se entregan ${usd(mt.efectivo)} en efectivo y ${usd(mt.traslado)} se suman a su depósito (${cod.tr})`, X, y + 14, W - 2 * X);
+    y += 26;
+  }
 
   // Pie
   c.fillStyle = "#D5DEDA"; c.fillRect(X, y + 10, W - 2 * X, 1);
@@ -1100,7 +1154,7 @@ function comHojaReporte(wb, m) {
   const validas = comVentasMes(m.id).filter((v) => v.estado === "valida");
   const fmt = "#,##0.00";
   const L = (n) => String.fromCharCode(64 + n);
-  ws.columns = [{ width: 32 }, ...Array(13).fill({ width: 15 }), { width: 22 }, { width: 22 }];
+  ws.columns = [{ width: 32 }, ...Array(13).fill({ width: 15 }), { width: 22 }, { width: 22 }, { width: 15 }, { width: 15 }, { width: 17 }];
   const codigos = comCodigosMes(m);
   const tit = (t) => { const r = ws.addRow([t]); r.font = { bold: true, size: 12, color: { argb: "FF1F4F38" } }; return r; };
   const cab = (vals) => {
@@ -1146,16 +1200,19 @@ function comHojaReporte(wb, m) {
 
   // 2. Por vendedor
   tit("2. Ventas y comisiones por vendedor");
-  cab(["Vendedor", "Facturas", "Vendido Cash", "Vendido Cash facturado", "Vendido TC", "Total vendido", "Comisión efectivo (EF)", "Comisión depósito (TC + CF)", "Total comisión", "Comisión pagada", "Pendiente de pagar", "Utilidad empresa", "Depósito: parte TC", "Depósito: parte CF", "Código efectivo", "Código depósito"]);
+  cab(["Vendedor", "Facturas", "Vendido Cash", "Vendido Cash facturado", "Vendido TC", "Total vendido", "Comisión efectivo (EF)", "Comisión depósito (TC + CF)", "Total comisión", "Comisión pagada", "Pendiente de pagar", "Utilidad empresa", "Depósito: parte TC", "Depósito: parte CF", "Código efectivo", "Código depósito", "Efectivo a entregar", "Depósito a transferir", "Centavos trasladados (efectivo → depósito)"]);
+  let trasladoTotal = 0;
   const i2 = ws.rowCount + 1;
   for (const g of comPorVendedor(m.id)) {
     const vs = g.ventas.filter((v) => v.estado === "valida");
     const vend = (t) => vs.filter((v) => v.tipo === t).reduce((a, v) => a + v.total_rack, 0);
     const pagado = com.pagos.filter((x) => x.mes_id === m.id && x.persona_id === g.persona_id).reduce((a, x) => a + n2(x.monto), 0);
     const cod = codigos.get(g.persona_id ?? `?${g.texto}`);
+    const mt = comMontosPago(m, g);
+    trasladoTotal += mt.traslado;
     const n = ws.rowCount + 1;
     const r = fila([g.persona_id ? comNombrePersona(g.persona_id) : g.texto, g.t.filas, vend("cash"), vend("cash_facturado"), vend("tc"),
-      { formula: `SUM(C${n}:E${n})` }, g.t.efectivo, g.t.deposito, { formula: `G${n}+H${n}` }, pagado, { formula: `I${n}-J${n}` }, g.t.empresa, g.t.tc, g.t.cf, cod.ef, cod.dep], 3);
+      { formula: `SUM(C${n}:E${n})` }, g.t.efectivo, g.t.deposito, { formula: `G${n}+H${n}` }, pagado, { formula: `I${n}-J${n}` }, g.t.empresa, g.t.tc, g.t.cf, cod.ef, cod.dep, mt.efectivo, mt.deposito, mt.traslado], 3);
     r.getCell(15).numFmt = "@"; r.getCell(16).numFmt = "@";
   }
   const f2 = ws.rowCount;
@@ -1188,6 +1245,7 @@ function comHojaReporte(wb, m) {
     ["Comisión total de vendedores", { formula: `H${filaTotalTipos}` }],
     ["  A entregar en efectivo (EF)", { formula: `H${i1}` }],
     ["  A depositar (TC + CF)", { formula: `H${i1 + 1}+H${i1 + 2}` }],
+    ["  Centavos trasladados del efectivo al depósito", r2(trasladoTotal)],
     ["      de TC", { formula: `H${i1 + 2}` }],
     ["      de Cash facturado (CF)", { formula: `H${i1 + 1}` }],
     ["Comisiones pagadas", f2 >= i2 ? { formula: `J${filaTotalVend}` } : 0],
@@ -1228,13 +1286,14 @@ async function comExcel() {
   for (let c = 10; c <= 19; c++) ws.getColumn(c).numFmt = "#,##0.00";
   ws.views = [{ state: "frozen", ySplit: 1 }];
   const r = wb.addWorksheet("Resumen");
-  r.columns = [["Vendedor", 30], ["Ventas", 8], ["Total vendido", 14], ["Efectivo (EF)", 13], ["Depósito (TC + CF)", 16], ["Comisión", 12], ["Utilidad empresa", 16], ["Depósito: TC", 13], ["Depósito: CF", 13], ["Código efectivo", 20], ["Código depósito", 20]].map(([header, width]) => ({ header, width }));
+  r.columns = [["Vendedor", 30], ["Ventas", 8], ["Total vendido", 14], ["Efectivo (EF)", 13], ["Depósito (TC + CF)", 16], ["Comisión", 12], ["Utilidad empresa", 16], ["Depósito: TC", 13], ["Depósito: CF", 13], ["Código efectivo", 20], ["Código depósito", 20], ["Efectivo a entregar", 16], ["Depósito a transferir", 18], ["Traslado ef. → dep.", 16]].map(([header, width]) => ({ header, width }));
   r.getRow(1).font = { bold: true };
   comPorVendedor(m.id).forEach((g) => {
     const cod = codigos.get(g.persona_id ?? `?${g.texto}`);
-    r.addRow([g.persona_id ? comNombrePersona(g.persona_id) : g.texto, g.t.filas, g.t.ventas, g.t.efectivo, g.t.deposito, g.t.vendedor, g.t.empresa, g.t.tc, g.t.cf, cod.ef, cod.dep]);
+    const mt = comMontosPago(m, g);
+    r.addRow([g.persona_id ? comNombrePersona(g.persona_id) : g.texto, g.t.filas, g.t.ventas, g.t.efectivo, g.t.deposito, g.t.vendedor, g.t.empresa, g.t.tc, g.t.cf, cod.ef, cod.dep, mt.efectivo, mt.deposito, mt.traslado]);
   });
-  for (let c = 3; c <= 9; c++) r.getColumn(c).numFmt = "#,##0.00";
+  for (const c of [3, 4, 5, 6, 7, 8, 9, 12, 13, 14]) r.getColumn(c).numFmt = "#,##0.00";
   stfDescargar(new Blob([await wb.xlsx.writeBuffer()]), `Comisiones_${nombreArchivo(comNombreMes(m))}.xlsx`);
 }
 

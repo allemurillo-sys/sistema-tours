@@ -492,3 +492,5 @@ td.num .com-desglose { display: flex; }
 .com-desglose-caja .total { border-top: 1px solid var(--linea); padding-top: 6px; font-weight: 800; }
 .com-recibo-tabla tr.com-subtotal td { font-weight: 700; background: #F1F5F3; }
 @media (max-width: 560px) { .com-pago-dos { grid-template-columns: 1fr; } }
+.com-traslado { display: block; font-size: .8rem; font-weight: 700; color: #1E3A8A; }
+.com-traslado .com-cod { display: inline; font-weight: 400; margin-left: 4px; }
