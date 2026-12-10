@@ -50,6 +50,7 @@ const stfDepsCreables = () => stfGestiona() ? [...DEP_HORARIO] : stfPuedeCrear()
 const stfPestanaPermitida = (p) =>
   p === "horarios" || (p === "perfiles" && stfVePerfiles()) || (p === "planilla" && stfEsAdmin()) ||
   (p === "comisiones" && typeof comVe === "function" && comVe()) ||
+  (p === "miscomisiones" && typeof mcVe === "function" && mcVe()) ||
   (p === "cierres" && typeof cieVe === "function" && cieVe());
 
 // ---------- Utilidades compartidas con planilla.js ----------
@@ -197,6 +198,7 @@ async function stfAbrir(recargar = false) {
   });
   if (stf.pestana === "planilla") return plaAbrir(recargar);
   if (stf.pestana === "comisiones") return comAbrir(recargar);
+  if (stf.pestana === "miscomisiones") return mcAbrir(recargar);
   if (stf.pestana === "cierres") return cieAbrir(recargar);
   if (recargar || !stf.cargado) {
     $("staffContenido").innerHTML = `<p class="nota">Cargando…</p>`;

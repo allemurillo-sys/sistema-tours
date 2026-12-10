@@ -85,11 +85,14 @@ function comCodigosMes(m, grupos = comPorVendedor(m.id)) {
 const comR2 = (x) => Math.round(x * 100) / 100;
 function comMontosPago(m, g) {
   const pid = g.persona_id;
-  const cEf = pid ? comTotalCargos(m.id, pid, "efectivo") : 0, cDep = pid ? comTotalCargos(m.id, pid, "deposito") : 0;
-  const efNeto = comR2(g.t.efectivo - cEf), depNeto = comR2(g.t.deposito - cDep);
+  return comCalcMontos(g.t, pid ? comTotalCargos(m.id, pid, "efectivo") : 0, pid ? comTotalCargos(m.id, pid, "deposito") : 0,
+    pid ? comPago(m.id, pid, "efectivo") : null, pid ? comPago(m.id, pid, "deposito") : null, !m.historico && !!pid);
+}
+// Cálculo puro (lo usa también «Mis comisiones» del vendedor)
+function comCalcMontos(t, cEf, cDep, pEf, pDep, aplica = true) {
+  const efNeto = comR2(t.efectivo - cEf), depNeto = comR2(t.deposito - cDep);
   let traslado = 0;
-  if (!m.historico && pid && efNeto > 0) {
-    const pEf = comPago(m.id, pid, "efectivo"), pDep = comPago(m.id, pid, "deposito");
+  if (aplica && efNeto > 0) {
     const centavos = (d) => (d > 0.004 && d < 1 ? d : 0);
     if (pEf) traslado = centavos(comR2(efNeto - n2(pEf.monto)));
     else if (pDep) traslado = centavos(comR2(n2(pDep.monto) - depNeto));

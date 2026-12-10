@@ -494,3 +494,7 @@ td.num .com-desglose { display: flex; }
 @media (max-width: 560px) { .com-pago-dos { grid-template-columns: 1fr; } }
 .com-traslado { display: block; font-size: .8rem; font-weight: 700; color: #1E3A8A; }
 .com-traslado .com-cod { display: inline; font-weight: 400; margin-left: 4px; }
+/* Mis comisiones (vendedor) */
+.mc-pagos { margin-bottom: 16px; }
+.mc-pagos .com-pago { padding: 14px 16px; }
+.mc-vacio { background: #F4F7F5; border: 1px dashed #B9C6BF; }

@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="panel.css?v=31">
   <link rel="stylesheet" href="tarifario.css?v=28">
   <link rel="stylesheet" href="chat.css?v=1">
-  <link rel="stylesheet" href="staff.css?v=20">
+  <link rel="stylesheet" href="staff.css?v=21">
   <link rel="stylesheet" href="reserva-vista.css?v=9">
   <link rel="stylesheet" href="escritorio.css?v=5">
   <link rel="stylesheet" href="movil.css?v=9">
@@ -69,6 +69,7 @@
           </div>
         </div>
         <button type="button" class="menu-btn" data-vista="staff" data-staff-tab="horarios" id="btnMenuHorarios">Horarios</button>
+        <button type="button" class="menu-btn" data-vista="staff" data-staff-tab="miscomisiones" id="btnMenuMisComisiones" hidden>Mis comisiones</button>
         <button type="button" class="menu-btn" id="btnMenuCaja" hidden>Caja <span id="cajaMenuEstado" class="menu-cuenta caja-abierta" hidden>abierta</span></button>
         <button type="button" class="menu-btn" data-vista="chat" id="btnMenuChat">Chat <span id="chatMenuCuenta" class="menu-cuenta" hidden></span></button>
         <div class="menu-grupo" id="grupoAdmin">
@@ -152,6 +153,7 @@
           <button type="button" role="tab" class="pestana" data-staff="horarios">Horarios</button>
           <button type="button" role="tab" class="pestana" data-staff="planilla" hidden>Planilla 🔒</button>
           <button type="button" role="tab" class="pestana" data-staff="comisiones" hidden>Comisiones</button>
+          <button type="button" role="tab" class="pestana" data-staff="miscomisiones" hidden>Mis comisiones</button>
           <button type="button" role="tab" class="pestana" data-staff="cierres" hidden>Cierres</button>
         </div>
         <div id="staffContenido"></div>
@@ -231,7 +233,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js?v=16"></script>
-  <script src="panel.js?v=41"></script>
+  <script src="panel.js?v=42"></script>
   <script src="mantenimiento.js?v=26"></script>
   <script src="calendario.js?v=15"></script>
   <script src="finanzas.js?v=3"></script>
@@ -247,9 +249,10 @@
   <script src="caja.js?v=1"></script>
   <script src="chat.js?v=3"></script>
   <script src="notificaciones.js?v=1"></script>
-  <script src="staff.js?v=14"></script>
+  <script src="staff.js?v=15"></script>
   <script src="planilla.js?v=3"></script>
-  <script src="comisiones.js?v=11"></script>
+  <script src="comisiones.js?v=12"></script>
+  <script src="mis-comisiones.js?v=1"></script>
   <script src="cierres.js?v=3"></script>
   <script src="reloj.js?v=2"></script>
   <script src="permisos.js?v=3"></script>
