@@ -369,8 +369,34 @@ async function recargarPerfil() {
   $("lnkHvLimpieza").hidden = !(hv && hvTiene("ocupacion_ver"));
   $("lnkHvClaves").hidden = !(hv && hvTiene("claves_cambiar"));
   $("grupoAmaLlaves").hidden = !hv || [$("lnkHvReportes"), $("lnkHvLimpieza"), $("lnkHvClaves")].every((x) => x.hidden);
+  if (typeof pintarMenuCaja === "function") pintarMenuCaja();   // botón Caja desde el primer momento
   return true;
 }
+
+// ---------- Versión nueva del sistema ----------
+// La actualización automática solo trae datos; el programa queda como estaba cuando se abrió la página.
+// Cada pocos minutos se compara la lista de archivos (con su ?v=) de panel.html con la de esta página;
+// si cambió, aparece una franja para recargar (sin recargar solo, para no perder lo que se esté escribiendo).
+const firmaScripts = (html) => [...html.matchAll(/<script src="([a-z0-9-]+\.js\?v=[^"]+)"/gi)].map((m) => m[1]).join("|");
+const FIRMA_PAGINA = firmaScripts(document.documentElement.outerHTML);
+async function revisarVersionNueva() {
+  if (!FIRMA_PAGINA || $("avisoVersion")) return;
+  try {
+    const r = await fetch(`panel.html?r=${Date.now()}`, { cache: "no-store" });
+    if (!r.ok) return;
+    const firma = firmaScripts(await r.text());
+    if (!firma || firma === FIRMA_PAGINA) return;
+  } catch { return; }
+  const d = document.createElement("div");
+  d.id = "avisoVersion";
+  d.setAttribute("role", "status");
+  d.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;background:#1f3a33;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;font-size:.95rem;max-width:calc(100% - 24px)";
+  d.innerHTML = `<span>Hay una versión nueva del sistema.</span><button type="button" style="background:#5FAF84;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer">Actualizar ahora</button>`;
+  d.querySelector("button").addEventListener("click", () => location.reload());
+  document.body.appendChild(d);
+}
+setInterval(revisarVersionNueva, 5 * 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarVersionNueva(); });
 
 // Actualiza todo: usuario y permisos, reservas vencidas, catálogo y tablero.
 // "silencioso" = actualización automática: no redibuja las secciones Servicios
