@@ -7,7 +7,7 @@
 // (usa utilidades de panel.js)
 // =====================================================
 
-const caja = { actual: null, pagos: [], totales: null };
+const caja = { actual: null, pagos: [], totales: null, ap: null };
 
 async function cargarCaja() {
   if (!app.yo || !puede("registrar_pagos")) { caja.actual = null; return pintarMenuCaja(); }
@@ -37,16 +37,106 @@ async function cargarMovimientosCaja() {
   caja.totales = t.error ? null : t.data;
 }
 
+// ---------- Apertura por denominación (11-dic-2026) ----------
+const CJ_DEN = {
+  CRC: { titulo: "Colones (₡)", corto: "colones", billetes: [50000, 20000, 10000, 5000, 2000, 1000], monedas: [500, 100, 50, 25, 10, 5] },
+  USD: { titulo: "Dólares ($)", corto: "dólares", billetes: [100, 50, 20, 10, 5, 2, 1], monedas: [0.25, 0.1, 0.05, 0.01] }
+};
+const CJ_TIPOS = ["Factura pendiente de entregar", "Vale o adelanto", "Otro documento con valor"];
+const cjEtq = (mon, v) => mon === "CRC" ? cajaCRC(v) : v >= 1 ? `$${v}` : `${Math.round(v * 100)}¢`;
+const cjFmt = (mon, n) => mon === "CRC" ? cajaCRC(n) : cajaUSD(n);
+const cjTotal = (mon) => Object.entries(caja.ap.det[mon] || {}).reduce((s, [d, c]) => s + Number(d) * (Number(c) || 0), 0);
+const cjRed = (mon, n) => mon === "CRC" ? Math.round(n) : Math.round(n * 100) / 100;
+
+// Precarga: la distribución de su apertura anterior
+async function prepararApertura() {
+  caja.ap = { det: { CRC: {}, USD: {} }, otros: [], prev: null };
+  const { data } = await db.from("cajas").select("numero, fondo_detalle").eq("usuario_id", app.yo.id)
+    .not("fondo_detalle", "is", null).order("id", { ascending: false }).limit(1).maybeSingle();
+  if (data?.fondo_detalle) {
+    ["CRC", "USD"].forEach((m) => Object.entries(data.fondo_detalle[m] || {}).forEach(([d, c]) => { caja.ap.det[m][String(Number(d))] = Number(c) || 0; }));
+    caja.ap.prev = data.numero;
+  }
+}
+
+function htmlTablaDen(mon) {
+  const c = CJ_DEN[mon];
+  const fila = (v, tipo) => {
+    const cant = caja.ap.det[mon][String(v)] || 0;
+    return `<label class="cj-den-fila"><span class="cj-den-etq">${cjEtq(mon, v)}</span>
+      <input type="number" min="0" step="1" inputmode="numeric" value="${cant || ""}" placeholder="0" data-den="${v}" data-mon="${mon}" aria-label="Cantidad de ${tipo} de ${cjEtq(mon, v)}">
+      <span class="cj-den-sub${cant ? "" : " cero"}" id="cjSub-${mon}-${String(v).replace(".", "_")}">${cjFmt(mon, cant * v)}</span></label>`;
+  };
+  return `<div class="cj-den-caja">
+    <div class="cj-den-cab"><strong>${c.titulo}</strong><span>Cantidad</span></div>
+    <div class="cj-den-grupo">Billetes</div>${c.billetes.map((v) => fila(v, "billetes")).join("")}
+    <div class="cj-den-grupo">Monedas</div>${c.monedas.map((v) => fila(v, "monedas")).join("")}
+    <div class="cj-den-total"><strong>Total ${c.corto}</strong><strong id="cjTot-${mon}">${cjFmt(mon, cjTotal(mon))}</strong></div>
+  </div>`;
+}
+
+function htmlOtrosValores() {
+  const o = caja.ap.otros;
+  const sum = (m) => o.filter((x) => x.moneda === m).reduce((s, x) => s + (Number(x.monto) || 0), 0);
+  return `${o.length ? `<div class="cj-otro cj-otro-cab"><span>Tipo</span><span>Descripción / referencia</span><span>Moneda</span><span>Monto</span><span></span></div>` : `<p class="nota">Sin otros valores. Agréguelos solo si los tiene en caja.</p>`}
+    ${o.map((x, i) => `<div class="cj-otro">
+      <select data-otro="${i}" data-campo="tipo" aria-label="Tipo de valor">${CJ_TIPOS.map((t) => `<option${t === x.tipo ? " selected" : ""}>${t}</option>`).join("")}</select>
+      <input data-otro="${i}" data-campo="descripcion" value="${escapar(x.descripcion)}" placeholder="N.º de factura, a nombre de quién…" aria-label="Descripción o referencia">
+      <select data-otro="${i}" data-campo="moneda" aria-label="Moneda"><option value="CRC"${x.moneda === "CRC" ? " selected" : ""}>₡ CRC</option><option value="USD"${x.moneda === "USD" ? " selected" : ""}>$ USD</option></select>
+      <input data-otro="${i}" data-campo="monto" type="number" min="0" step="0.01" value="${x.monto ?? ""}" placeholder="0" aria-label="Monto">
+      <button type="button" class="cj-quitar" data-caja="quitar-otro" data-i="${i}" aria-label="Quitar este valor">×</button>
+    </div>`).join("")}
+    <div class="cj-otros-pie"><button type="button" class="btn chico" data-caja="agregar-otro">+ Agregar valor</button>
+      ${o.length ? `<span class="nota">Total otros valores: <strong>${cajaCRC(sum("CRC"))}</strong> · <strong>${cajaUSD(sum("USD"))}</strong></span>` : ""}</div>`;
+}
+
 function htmlAperturaCaja() {
   return `
     <section class="mn-card">
-      <div class="mn-card-cab"><h3>Apertura del turno</h3><span class="nota">Sin caja abierta no se cobra en efectivo</span></div>
-      <div class="cj-g">
-        <label class="mn-l">Fondo inicial USD<input id="cjFondoUsd" type="number" min="0" step="0.01" value="0"></label>
-        <label class="mn-l">Fondo inicial CRC<input id="cjFondoCrc" type="number" min="0" step="1" value="0"></label>
-        <label class="mn-l">Abre<input value="${escapar(app.yo.nombre)} · ${escapar(fechaHora(new Date().toISOString()))}" readonly class="mn-ro"></label>
-        <button type="button" class="btn primario" data-caja="abrir">Abrir caja</button>
-      </div>
+      <div class="mn-card-cab"><h3>Apertura del turno · fondo en efectivo</h3>
+        <span class="nota">${caja.ap.prev ? `Precargado con la distribución de su apertura anterior (${escapar(caja.ap.prev)}). Corrija solo lo que cambió.` : "Escriba la cantidad de billetes y monedas de cada denominación."}</span></div>
+      <div class="cj-den">${htmlTablaDen("CRC")}${htmlTablaDen("USD")}</div>
+    </section>
+    <section class="mn-card">
+      <div class="mn-card-cab"><h3>Otros valores en caja</h3><span class="nota">No se suman al efectivo</span></div>
+      <div id="cjOtros">${htmlOtrosValores()}</div>
+    </section>
+    <section class="mn-card cj-abrir">
+      <label class="mn-l">Abre<input value="${escapar(app.yo.nombre)} · ${escapar(fechaHora(new Date().toISOString()))}" readonly class="mn-ro"></label>
+      <div class="mn-l">Fondo en efectivo<strong class="cj-fondo" id="cjFondoTotal">${cajaCRC(cjTotal("CRC"))} · ${cajaUSD(cjTotal("USD"))}</strong></div>
+      <button type="button" class="btn primario" data-caja="abrir">Abrir caja</button>
+    </section>`;
+}
+
+function refrescarTotalesApertura(mon, den) {
+  if (den != null) {
+    const cant = caja.ap.det[mon][String(den)] || 0;
+    const el = $(`cjSub-${mon}-${String(den).replace(".", "_")}`);
+    if (el) { el.textContent = cjFmt(mon, cant * den); el.classList.toggle("cero", !cant); }
+  }
+  $(`cjTot-${mon}`).textContent = cjFmt(mon, cjTotal(mon));
+  $("cjFondoTotal").textContent = `${cajaCRC(cjTotal("CRC"))} · ${cajaUSD(cjTotal("USD"))}`;
+}
+
+// Detalle de la apertura (se ve durante el turno)
+function htmlDetalleApertura(k) {
+  const det = k.fondo_detalle;
+  const otros = k.otros_valores || [];
+  if (!det && !otros.length && !k.aviso_apertura) return "";
+  const lista = (mon) => {
+    const filas = Object.entries(det?.[mon] || {}).map(([d, c]) => [Number(d), Number(c)]).filter(([, c]) => c > 0).sort((a, b) => b[0] - a[0]);
+    return filas.length ? filas.map(([d, c]) => `<span class="cj-chip">${c} × ${cjEtq(mon, d)}</span>`).join("") : `<span class="nota">—</span>`;
+  };
+  return `
+    <section class="mn-card">
+      <details><summary><strong>Apertura</strong> · fondo ${cajaCRC(k.fondo_crc)} · ${cajaUSD(k.fondo_usd)}${otros.length ? ` · ${otros.length} ${otros.length === 1 ? "otro valor" : "otros valores"}` : ""}</summary>
+        <div class="cj-ap-det">
+          ${det ? `<div><span class="mn-l">Colones</span><div class="cj-chips">${lista("CRC")}</div></div>
+          <div><span class="mn-l">Dólares</span><div class="cj-chips">${lista("USD")}</div></div>` : ""}
+          ${otros.length ? `<div><span class="mn-l">Otros valores en caja</span><ul class="cj-otros-lista">${otros.map((o) => `<li>${escapar(o.tipo)} · ${escapar(o.descripcion)} · <strong>${o.moneda === "CRC" ? cajaCRC(o.monto) : cajaUSD(o.monto)}</strong></li>`).join("")}</ul></div>` : ""}
+        </div>
+      </details>
+      ${k.aviso_apertura ? `<p class="nota cj-aviso">⚠ ${escapar(k.aviso_apertura)}</p>` : ""}
     </section>`;
 }
 
@@ -66,7 +156,7 @@ function htmlTurnoCaja() {
       <td class="num">${Number(p.vuelto) ? (p.vuelto_moneda === "CRC" ? cajaCRC(p.vuelto) : cajaUSD(p.vuelto)) : "—"}</td>
       <td>${escapar(p.referencia || "")}</td>
     </tr>`).join("");
-  return `
+  return `${htmlDetalleApertura(k)}
     <section class="mn-card">
       <div class="mn-card-cab"><h3>Movimientos del turno</h3><span class="nota">${caja.pagos.length} ${caja.pagos.length === 1 ? "pago" : "pagos"}</span></div>
       ${caja.pagos.length ? `<div class="tabla-scroll"><table class="tabla cj-tabla">
@@ -111,6 +201,7 @@ function htmlCaja() {
 async function abrirVentanaCaja() {
   await cargarCaja();
   await cargarMovimientosCaja();
+  if (!caja.actual) await prepararApertura();
   $("cajaContenido").innerHTML = htmlCaja();
   $("caja").hidden = false;
   document.body.classList.add("detalle-abierto");
@@ -143,11 +234,26 @@ $("caja").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-caja]");
   if (!b) return;
   if (b.dataset.caja === "salir") return cerrarVentanaCaja();
+  if (b.dataset.caja === "agregar-otro") {
+    caja.ap.otros.push({ tipo: CJ_TIPOS[0], descripcion: "", moneda: "CRC", monto: "" });
+    $("cjOtros").innerHTML = htmlOtrosValores();
+    return $("cjOtros").querySelector(`[data-otro="${caja.ap.otros.length - 1}"][data-campo="descripcion"]`)?.focus();
+  }
+  if (b.dataset.caja === "quitar-otro") { caja.ap.otros.splice(Number(b.dataset.i), 1); $("cjOtros").innerHTML = htmlOtrosValores(); return; }
   if (b.dataset.caja === "abrir") {
     await conBoton(b, async () => {
-      const { data, error } = await db.rpc("abrir_caja", { p_fondo_usd: parseFloat($("cjFondoUsd").value) || 0, p_fondo_crc: parseFloat($("cjFondoCrc").value) || 0 });
+      const otros = caja.ap.otros.map((x) => ({ ...x, descripcion: (x.descripcion || "").trim(), monto: Number(x.monto) || 0 }));
+      const mal = otros.findIndex((x) => !x.descripcion || x.monto <= 0);
+      if (mal >= 0) {
+        $("cjOtros").querySelector(`[data-otro="${mal}"][data-campo="${otros[mal].descripcion ? "monto" : "descripcion"}"]`)?.focus();
+        return avisar("En otros valores, cada fila necesita descripción y un monto mayor que cero (o quítela).", "error");
+      }
+      if (!cjTotal("CRC") && !cjTotal("USD") && !confirm("El fondo en efectivo está en cero. ¿Abrir la caja así?")) return;
+      const det = { CRC: {}, USD: {} };
+      ["CRC", "USD"].forEach((m) => Object.entries(caja.ap.det[m]).forEach(([d, c]) => { if (c > 0) det[m][d] = c; }));
+      const { data, error } = await db.rpc("abrir_caja_detalle", { p_detalle: det, p_otros: otros });
       if (error) return fallo(error, "No se pudo abrir la caja.");
-      avisar(`Caja ${data.numero} abierta.`);
+      avisar(data.aviso ? `Caja ${data.numero} abierta. Aviso: ${data.aviso}` : `Caja ${data.numero} abierta.`, data.aviso ? "error" : "ok");
       await abrirVentanaCaja();
       if (app.actual && typeof pintarDetalle === "function" && !$("detalle").hidden) pintarDetalle();
     });
@@ -168,7 +274,33 @@ $("caja").addEventListener("click", async (e) => {
     });
   }
 });
-$("caja").addEventListener("input", (e) => { if (["cjConteoUsd", "cjConteoCrc"].includes(e.target.id)) refrescarDiferencias(); });
+$("caja").addEventListener("input", (e) => {
+  const t = e.target;
+  if (["cjConteoUsd", "cjConteoCrc"].includes(t.id)) return refrescarDiferencias();
+  if (t.dataset.den && caja.ap) {
+    const n = Math.max(0, Math.floor(Number(t.value) || 0));
+    caja.ap.det[t.dataset.mon][String(Number(t.dataset.den))] = n;
+    return refrescarTotalesApertura(t.dataset.mon, Number(t.dataset.den));
+  }
+  if (t.dataset.otro != null && caja.ap) {
+    const x = caja.ap.otros[Number(t.dataset.otro)];
+    if (!x) return;
+    x[t.dataset.campo] = t.value;
+    if (t.dataset.campo === "monto" || t.dataset.campo === "moneda") {
+      const pie = $("cjOtros").querySelector(".cj-otros-pie .nota");
+      const sum = (m) => caja.ap.otros.filter((o) => o.moneda === m).reduce((s, o) => s + (Number(o.monto) || 0), 0);
+      if (pie) pie.innerHTML = `Total otros valores: <strong>${cajaCRC(sum("CRC"))}</strong> · <strong>${cajaUSD(sum("USD"))}</strong>`;
+    }
+  }
+});
+$("caja").addEventListener("change", (e) => { if (e.target.dataset.otro != null && e.target.tagName === "SELECT") e.target.dispatchEvent(new Event("input", { bubbles: true })); });
+// Enter en una cantidad pasa a la siguiente
+$("caja").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !e.target.dataset.den) return;
+  e.preventDefault();
+  const todos = [...$("caja").querySelectorAll("input[data-den]")];
+  todos[todos.indexOf(e.target) + 1]?.focus();
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("caja").hidden) { e.stopImmediatePropagation(); cerrarVentanaCaja(); } }, true);
 document.addEventListener("datos-actualizados", cargarCaja);
 document.addEventListener("tablero-actualizado", () => { if (!caja.actual && app.yo) cargarCaja(); });
