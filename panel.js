@@ -377,15 +377,18 @@ async function recargarPerfil() {
 // La actualización automática solo trae datos; el programa queda como estaba cuando se abrió la página.
 // Cada pocos minutos se compara la lista de archivos (con su ?v=) de panel.html con la de esta página;
 // si cambió, aparece una franja para recargar (sin recargar solo, para no perder lo que se esté escribiendo).
-const firmaScripts = (html) => [...html.matchAll(/<script src="([a-z0-9-]+\.js\?v=[^"]+)"/gi)].map((m) => m[1]).join("|");
-const FIRMA_PAGINA = firmaScripts(document.documentElement.outerHTML);
+// La lista de esta página se lee de las etiquetas ya cargadas en el momento de comparar (no al inicio,
+// cuando el navegador todavía no ha leído los archivos que van después de panel.js).
+const scriptsDe = (html) => [...html.matchAll(/<script src="([a-z0-9-]+\.js\?v=[^"]+)"/gi)].map((m) => m[1]);
 async function revisarVersionNueva() {
-  if (!FIRMA_PAGINA || $("avisoVersion")) return;
+  if ($("avisoVersion")) return;
   try {
     const r = await fetch(`panel.html?r=${Date.now()}`, { cache: "no-store" });
     if (!r.ok) return;
-    const firma = firmaScripts(await r.text());
-    if (!firma || firma === FIRMA_PAGINA) return;
+    const delServidor = scriptsDe(await r.text());
+    if (!delServidor.length) return;
+    const cargados = new Set([...document.querySelectorAll("script[src]")].map((x) => x.getAttribute("src")));
+    if (delServidor.every((src) => cargados.has(src))) return;   // misma versión
   } catch { return; }
   const d = document.createElement("div");
   d.id = "avisoVersion";
