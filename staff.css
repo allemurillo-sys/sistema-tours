@@ -161,7 +161,10 @@ tr.stf-yo th.stf-nombre { box-shadow: inset 4px 0 0 var(--verde); }
 .pla-tabla tbody th { font-weight: 400; }
 .pla-tabla tr.inactivo th, .pla-tabla tr.inactivo td { opacity: .6; }
 .pla-tabla tfoot th, .pla-tabla tfoot td { font-weight: 700; }
-.pla-detalle { min-width: 1100px; }
+.pla-detalle { min-width: 1240px; }
+.pla-tabla td.pla-fer, .pla-tabla th.pla-fer { background: #FFFAEB; }
+.pla-tabla thead th.pla-fer { background: #FBF1D6; color: #4F3A05; }
+.pla-tabla .pla-fer small { color: #6E4F05; }
 .pla-bloque th { background: var(--pizarra); color: #fff !important; font-weight: 700 !important; letter-spacing: .02em; font-size: .85rem !important; }
 .pla-sub th, .pla-sub td { background: #F7FAF8; font-weight: 700 !important; }
 .pla-input { width: 110px; padding: 6px 8px; text-align: right; font-variant-numeric: tabular-nums; }

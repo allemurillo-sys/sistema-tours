@@ -82,7 +82,7 @@ async function plaCargar() {
 }
 function plaNormalizar(l) {
   const n = { ...l };
-  ["salario_mensual", "dias", "horas_extra", "tarifa_extra", "pago_extra", "feriados", "otros_pagos", "bruto", "ccss_obrera",
+  ["salario_mensual", "dias", "horas_extra", "tarifa_extra", "pago_extra", "feriados", "feriados_dias", "otros_pagos", "bruto", "ccss_obrera",
     "ccss_patronal", "rt", "cesantia", "aguinaldo_prov", "rebajos_total", "adicionales", "neto", "monto_usd", "tarifa_hora", "horas"]
     .forEach((k) => (n[k] = Number(n[k]) || 0));
   n.rebajos = n.rebajos || {};
@@ -108,6 +108,10 @@ function plaCalcular(l, q) {
   const normal = (l.salario_mensual / p.divisor) * l.dias;
   l.tarifa_extra = r2((l.salario_mensual / p.divisor / p.jornada) * p.multiplicador);
   l.pago_extra = r2(Math.max(0, l.horas_extra) * l.tarifa_extra);
+  // Feriados: salario mensual ÷ divisor × días que indica el administrador.
+  // Las quincenas importadas del Excel conservan su monto mientras no se anoten días.
+  l.feriados_dias = Math.min(15, Math.max(0, Number(l.feriados_dias) || 0));
+  if (l.feriados_dias > 0 || !q.importada) l.feriados = r2(plaValorDia(l, q) * l.feriados_dias);
   l.bruto = r2(normal + l.pago_extra + l.feriados + l.otros_pagos);
   l.ccss_obrera = r2(l.bruto * p.obrera);
   l.ccss_patronal = r2(l.bruto * p.patronal);
@@ -118,22 +122,24 @@ function plaCalcular(l, q) {
   l.neto = r2(l.bruto - l.ccss_obrera - l.rebajos_total);
   return l;
 }
+const plaDiasTexto = (d) => { const n = Number(d) || 0; return `${String(n).replace(".", ",")} ${n === 1 ? "día" : "días"}`; };
+const plaValorDia = (l, q) => r2(l.salario_mensual / plaParametros(q).divisor);
 const salarioNormal = (l, q) => { const p = plaParametros(q); return r2((l.salario_mensual / p.divisor) * l.dias); };
 
 function plaTotales(qid) {
-  const t = { personas: { ccss: 0, hora: 0, socios: 0 }, salario: 0, normal: 0, extra: 0, feriados: 0, bruto: 0, obrera: 0, patronal: 0, rt: 0, cesantia: 0,
+  const t = { personas: { ccss: 0, hora: 0, socios: 0 }, salario: 0, normal: 0, extra: 0, feriados: 0, feriadosDias: 0, otros: 0, bruto: 0, obrera: 0, patronal: 0, rt: 0, cesantia: 0,
     aguinaldo: 0, rebajos: 0, netoCCSS: 0, hora: 0, socios: 0, usd: 0, bonif: 0, porBloque: {} };
   const q = plaQ(qid);
   plaLineasDe(qid).forEach((l) => {
-    const b = (t.porBloque[l.bloque] ||= { salario: 0, normal: 0, extra: 0, feriados: 0, bruto: 0, obrera: 0, patronal: 0, rt: 0, cesantia: 0, aguinaldo: 0, rebajos: 0, neto: 0, bonif: 0, usd: 0, horas: 0 });
+    const b = (t.porBloque[l.bloque] ||= { salario: 0, normal: 0, extra: 0, feriados: 0, feriadosDias: 0, otros: 0, bruto: 0, obrera: 0, patronal: 0, rt: 0, cesantia: 0, aguinaldo: 0, rebajos: 0, neto: 0, bonif: 0, usd: 0, horas: 0 });
     b.neto += l.neto; b.bonif += l.adicionales; b.rebajos += l.rebajos_total;
     t.bonif += l.adicionales;
     if (esCCSS(l)) {
       t.personas.ccss++;
       const normal = salarioNormal(l, q);
-      b.salario += l.salario_mensual; b.normal += normal; b.extra += l.pago_extra; b.feriados += l.feriados + l.otros_pagos; b.bruto += l.bruto;
+      b.salario += l.salario_mensual; b.normal += normal; b.extra += l.pago_extra; b.feriados += l.feriados; b.feriadosDias += l.feriados_dias; b.otros += l.otros_pagos; b.bruto += l.bruto;
       b.obrera += l.ccss_obrera; b.patronal += l.ccss_patronal; b.rt += l.rt; b.cesantia += l.cesantia; b.aguinaldo += l.aguinaldo_prov;
-      t.salario += l.salario_mensual; t.normal += normal; t.extra += l.pago_extra; t.feriados += l.feriados + l.otros_pagos;
+      t.salario += l.salario_mensual; t.normal += normal; t.extra += l.pago_extra; t.feriados += l.feriados; t.feriadosDias += l.feriados_dias; t.otros += l.otros_pagos;
       t.bruto += l.bruto; t.obrera += l.ccss_obrera; t.patronal += l.ccss_patronal; t.rt += l.rt; t.cesantia += l.cesantia;
       t.aguinaldo += l.aguinaldo_prov; t.rebajos += l.rebajos_total; t.netoCCSS += l.neto;
     } else if (l.bloque === "HORA") { t.personas.hora++; t.hora += l.neto; b.horas += l.horas; }
@@ -299,7 +305,11 @@ function htmlQuincena(q) {
         <td class="num">${colones(salarioNormal(l, q))}</td>
         <td class="num ${neg ? "pla-neg" : ""}">${campo(l, "horas_extra", ed, "0.5", "corto")}</td>
         <td class="num">${colones(l.pago_extra)}<small>${l.tarifa_extra ? colones(l.tarifa_extra) + "/h" : ""}</small></td>
-        <td class="num">${campo(l, "feriados", ed, "100")}</td>
+        <td class="num pla-fer">${ed
+          ? `<input class="pla-input corto" type="number" min="0" max="15" step="0.5" value="${l.feriados_dias || ""}" placeholder="—" data-pla-campo="feriados_dias" data-linea="${l.id}" aria-label="Días feriado de ${escapar(l.nombre)}">`
+          : (l.feriados_dias ? String(l.feriados_dias).replace(".", ",") : "—")}</td>
+        <td class="num pla-fer">${l.feriados ? `<strong>${colones(l.feriados)}</strong>` : colones(0)}${l.feriados_dias ? `<small>${colones(plaValorDia(l, q))} / día</small>` : ""}</td>
+        <td class="num">${colones(l.otros_pagos)}</td>
         <td class="num"><strong>${colones(l.bruto)}</strong></td>
         <td class="num">${colones(l.ccss_obrera)}</td>
         <td class="num">${ed ? `<button type="button" class="enlace" data-pla-accion="rebajos" data-linea="${l.id}">${colones(l.rebajos_total)}</button>` : colones(l.rebajos_total)}${l.adicionales ? `<small>+ bonif. ${colones(l.adicionales)}</small>` : ""}</td>
@@ -315,9 +325,9 @@ function htmlQuincena(q) {
     if (!ls.length) return "";
     const s = t.porBloque[b];
     return `
-      <tr class="pla-bloque"><th colspan="12">${BLOQUES[b].toUpperCase()}</th></tr>
+      <tr class="pla-bloque"><th colspan="14">${BLOQUES[b].toUpperCase()}</th></tr>
       ${ls.map(filaCCSS).join("")}
-      <tr class="pla-sub"><th scope="row">Subtotal ${BLOQUES[b]}</th><td class="num">${colones(s.salario)}</td><td></td><td class="num">${colones(s.normal)}</td><td></td><td class="num">${colones(s.extra)}</td><td class="num">${colones(s.feriados)}</td><td class="num">${colones(s.bruto)}</td><td class="num">${colones(s.obrera)}</td><td class="num">${colones(s.rebajos)}</td><td class="num">${colones(s.neto)}</td><td></td></tr>`;
+      <tr class="pla-sub"><th scope="row">Subtotal ${BLOQUES[b]}</th><td class="num">${colones(s.salario)}</td><td></td><td class="num">${colones(s.normal)}</td><td></td><td class="num">${colones(s.extra)}</td><td class="num pla-fer">${s.feriadosDias ? String(r2(s.feriadosDias)).replace(".", ",") : ""}</td><td class="num pla-fer">${colones(s.feriados)}</td><td class="num">${colones(s.otros)}</td><td class="num">${colones(s.bruto)}</td><td class="num">${colones(s.obrera)}</td><td class="num">${colones(s.rebajos)}</td><td class="num">${colones(s.neto)}</td><td></td></tr>`;
   };
   const hora = lineas.filter((l) => l.bloque === "HORA");
   const socios = lineas.filter((l) => l.bloque === "SOCIOS");
@@ -329,7 +339,7 @@ function htmlQuincena(q) {
         <button type="button" class="enlace" data-pla-accion="volver">‹ Quincenas</button>
         <h2 class="stf-h2">${escapar(q.nombre)} · ${fechaCorta(q.desde)} al ${fechaAnio(q.hasta)} ${plaChipEstado(q)}</h2>
         <p class="nota">Tipo de cambio ${ed ? `<input class="pla-input corto" type="number" step="0.01" value="${q.tipo_cambio}" data-pla-q="tipo_cambio" aria-label="Tipo de cambio">` : `₡${q.tipo_cambio}`}
-          · CCSS obrera ${pct(p.obrera)} · patronal ${pct(p.patronal)} · RT ${pct(p.rt)} · cesantía ${pct(p.cesantia)} · hora extra = salario ÷ ${p.divisor} ÷ ${p.jornada} × ${String(p.multiplicador).replace(".", ",")}</p>
+          · CCSS obrera ${pct(p.obrera)} · patronal ${pct(p.patronal)} · RT ${pct(p.rt)} · cesantía ${pct(p.cesantia)} · hora extra = salario ÷ ${p.divisor} ÷ ${p.jornada} × ${String(p.multiplicador).replace(".", ",")} · día feriado = salario ÷ ${p.divisor}</p>
         ${q.importada ? `<p class="nota">Importada del Excel original (${escapar(q.etiqueta || "")}). Los montos se conservan tal como estaban en el archivo.</p>` : ""}
         ${q.motivo_reapertura ? `<p class="nota">Reabierta: ${escapar(q.motivo_reapertura)}</p>` : ""}
       </div>
@@ -347,6 +357,7 @@ function htmlQuincena(q) {
     <div class="pla-kpis">
       <div><span>Salario bruto (con CCSS)</span><b>${colones(t.bruto)}</b></div>
       <div><span>Neto a pagar con CCSS</span><b>${colones(t.netoCCSS)}</b></div>
+      ${t.feriados ? `<div><span>Pago de feriados${t.feriadosDias ? ` · ${String(r2(t.feriadosDias)).replace(".", ",")} día(s)` : ""}</span><b>${colones(t.feriados)}</b></div>` : ""}
       <div><span>Por hora + socios${t.bonif ? " + bonificaciones" : ""}</span><b>${colones(t.hora + t.socios + t.bonif)}</b></div>
       <div class="destacado"><span>Total a pagar</span><b>${colones(t.total)}</b></div>
       <div><span>Costo patronal (CCSS + RT + cesantía)</span><b>${colones(t.cargas)}</b></div>
@@ -355,11 +366,11 @@ function htmlQuincena(q) {
     <div class="det-seccion sin-margen tabla-scroll">
       <h3>Colaboradores con CCSS</h3>
       <table class="tabla pla-tabla pla-detalle">
-        <thead><tr><th>Colaborador</th><th class="num">Salario<br>mensual</th><th class="num">Días<br>laborados</th><th class="num">Salario<br>normal</th><th class="num">Horas<br>extra</th><th class="num">Pago<br>extra</th><th class="num">Feriados /<br>otros</th><th class="num">Salario<br>bruto</th><th class="num">CCSS<br>obrera</th><th class="num">Rebajos</th><th class="num">Neto a<br>recibir</th><th></th></tr></thead>
+        <thead><tr><th>Colaborador</th><th class="num">Salario<br>mensual</th><th class="num">Días<br>laborados</th><th class="num">Salario<br>normal</th><th class="num">Horas<br>extra</th><th class="num">Pago<br>extra</th><th class="num pla-fer">Días<br>feriado</th><th class="num pla-fer">Pago<br>feriados</th><th class="num">Otros<br>pagos</th><th class="num">Salario<br>bruto</th><th class="num">CCSS<br>obrera</th><th class="num">Rebajos</th><th class="num">Neto a<br>recibir</th><th></th></tr></thead>
         <tbody>${bloqueCCSS("HV")}${bloqueCCSS("THT")}</tbody>
-        <tfoot><tr><th scope="row">Total con CCSS</th><td class="num">${colones(t.salario)}</td><td></td><td class="num">${colones(t.normal)}</td><td></td><td class="num">${colones(t.extra)}</td><td class="num">${colones(t.feriados)}</td><td class="num">${colones(t.bruto)}</td><td class="num">${colones(t.obrera)}</td><td class="num">${colones(t.rebajos)}</td><td class="num">${colones(t.netoCCSS)}</td><td></td></tr></tfoot>
+        <tfoot><tr><th scope="row">Total con CCSS</th><td class="num">${colones(t.salario)}</td><td></td><td class="num">${colones(t.normal)}</td><td></td><td class="num">${colones(t.extra)}</td><td class="num pla-fer">${t.feriadosDias ? String(r2(t.feriadosDias)).replace(".", ",") : ""}</td><td class="num pla-fer">${colones(t.feriados)}</td><td class="num">${colones(t.otros)}</td><td class="num">${colones(t.bruto)}</td><td class="num">${colones(t.obrera)}</td><td class="num">${colones(t.rebajos)}</td><td class="num">${colones(t.netoCCSS)}</td><td></td></tr></tfoot>
       </table>
-      <p class="nota">Las horas extra negativas (en naranja) solo quedan registradas: no se rebajan del salario. ${ed ? "Toca el monto de “Rebajos” para editar adelantos, Sanar, Gym, ahorro, embargos o una bonificación." : ""}</p>
+      <p class="nota">Las horas extra negativas (en naranja) solo quedan registradas: no se rebajan del salario. En “Días feriado” anote los días que le corresponden a cada colaborador (vacío = ninguno); el pago se calcula solo (salario mensual ÷ ${p.divisor} × días) y entra al salario bruto, con CCSS y cargas.${q.importada ? " En esta quincena importada se conserva el monto del Excel mientras no se anoten días." : ""} ${ed ? "Toca el monto de “Rebajos” para editar adelantos, Sanar, Gym, ahorro, embargos o una bonificación." : ""}</p>
     </div>
 
     <div class="stf-dos">
@@ -560,7 +571,7 @@ async function plaExcelQuincena(q) {
 
   // Hoja 1: Planilla
   const ws = wb.addWorksheet("Planilla", { pageSetup: { paperSize: 1, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-  const cols = ["Colaborador", "Puesto", "Salario mensual", "Días laborados", "Salario normal", "Horas extra", "Tarifa extra", "Pago extra", "Feriados / otros", "Salario bruto",
+  const cols = ["Colaborador", "Puesto", "Salario mensual", "Días laborados", "Salario normal", "Horas extra", "Tarifa extra", "Pago extra", "Días feriado", "Pago feriados", "Otros pagos", "Salario bruto",
     "CCSS obrera", "Rebajos", "Neto a recibir", "CCSS patronal", "Riesgos trabajo", "Cesantía", "Aguinaldo prov.", "Bonificación"];
   ws.mergeCells(1, 1, 1, cols.length);
   ws.getCell(1, 1).value = `Planilla ${q.nombre} — ${fechaCorta(q.desde)} al ${fechaAnio(q.hasta)}`;
@@ -589,17 +600,17 @@ async function plaExcelQuincena(q) {
     titulo(BLOQUES[b].toUpperCase());
     ls.forEach((l) => {
       const r = ws.getRow(fila++);
-      r.values = [l.nombre, l.puesto || "", l.salario_mensual, l.dias, salarioNormal(l, q), l.horas_extra, l.tarifa_extra, l.pago_extra, l.feriados + l.otros_pagos, l.bruto,
+      r.values = [l.nombre, l.puesto || "", l.salario_mensual, l.dias, salarioNormal(l, q), l.horas_extra, l.tarifa_extra, l.pago_extra, l.feriados_dias, l.feriados, l.otros_pagos, l.bruto,
         l.ccss_obrera, l.rebajos_total, l.neto, l.ccss_patronal, l.rt, l.cesantia, l.aguinaldo_prov, l.adicionales];
-      [3, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].forEach((i) => (r.getCell(i).numFmt = MON));
+      [3, 5, 7, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].forEach((i) => (r.getCell(i).numFmt = MON));
       if (l.horas_extra < 0) r.getCell(6).font = { color: { argb: "FF8A3B12" }, bold: true };
       r.eachCell({ includeEmpty: true }, (c) => (c.border = excelBorde));
     });
     const s = t.porBloque[b];
     const r = ws.getRow(fila++);
-    r.values = [`Subtotal ${BLOQUES[b]}`, "", s.salario, "", s.normal, "", "", s.extra, s.feriados, s.bruto, s.obrera, s.rebajos, s.neto, s.patronal, s.rt, s.cesantia, s.aguinaldo, s.bonif];
+    r.values = [`Subtotal ${BLOQUES[b]}`, "", s.salario, "", s.normal, "", "", s.extra, s.feriadosDias, s.feriados, s.otros, s.bruto, s.obrera, s.rebajos, s.neto, s.patronal, s.rt, s.cesantia, s.aguinaldo, s.bonif];
     r.font = { bold: true };
-    [3, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].forEach((i) => (r.getCell(i).numFmt = MON));
+    [3, 5, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].forEach((i) => (r.getCell(i).numFmt = MON));
     r.eachCell({ includeEmpty: true }, (c) => { c.border = excelBorde; c.fill = relleno("FFF7FAF8"); });
   });
   fila++;
@@ -641,8 +652,8 @@ async function plaExcelQuincena(q) {
     linea([EMPRESA_RECIBO[l.bloque] || "", "", "", "", "", ""], true);
     linea([`${rc.patrono || ""}${rc.cedula ? " · " + rc.cedula : ""} · ${rc.lugar || ""}`]);
     linea(["Colaborador", l.nombre, "", "Periodo", `${fechaCorta(q.desde)} al ${fechaAnio(q.hasta)}`]);
-    linea(["Días laborados", "Salario ordinario", "Feriados / otros", "Extras", "Total devengado"], true);
-    linea([l.dias, salarioNormal(l, q), l.feriados + l.otros_pagos, l.pago_extra, l.bruto], false, [2, 3, 4, 5]);
+    linea(["Días laborados", "Salario ordinario", `Feriados (${plaDiasTexto(l.feriados_dias)})`, "Otros pagos", "Extras", "Total devengado"], true);
+    linea([l.dias, salarioNormal(l, q), l.feriados, l.otros_pagos, l.pago_extra, l.bruto], false, [2, 3, 4, 5, 6]);
     linea(["CCSS", "Adelantos", "Embargos", "Otros", "Total rebajos"], true);
     const otros = l.rebajos_total - (Number(l.rebajos.adelantos) || 0) - (Number(l.rebajos.embargos) || 0);
     linea([l.ccss_obrera, Number(l.rebajos.adelantos) || 0, Number(l.rebajos.embargos) || 0, otros, l.ccss_obrera + l.rebajos_total], false, [1, 2, 3, 4, 5]);
@@ -680,8 +691,8 @@ function htmlRecibo(l, q, copia) {
         <div class="der"><strong>${copia}</strong><br>${escapar(q.nombre)}</div>
       </div>
       <p><strong>Colaborador:</strong> ${escapar(l.nombre)}${l.puesto ? " · " + escapar(l.puesto) : ""}<br><strong>Periodo de pago:</strong> ${fechaCorta(q.desde)} al ${fechaAnio(q.hasta)}</p>
-      <table><thead><tr><th>Días laborados</th><th>Salario ordinario</th><th>Feriados / otros</th><th>Extras (${l.horas_extra > 0 ? l.horas_extra : 0} h)</th><th>Total</th></tr></thead>
-        <tbody><tr><td>${l.dias}</td><td>${colones(salarioNormal(l, q))}</td><td>${colones(l.feriados + l.otros_pagos)}</td><td>${colones(l.pago_extra)}</td><td><strong>${colones(l.bruto)}</strong></td></tr></tbody></table>
+      <table><thead><tr><th>Días laborados</th><th>Salario ordinario</th><th>Feriados (${plaDiasTexto(l.feriados_dias)})</th><th>Otros pagos</th><th>Extras (${l.horas_extra > 0 ? l.horas_extra : 0} h)</th><th>Total</th></tr></thead>
+        <tbody><tr><td>${l.dias}</td><td>${colones(salarioNormal(l, q))}</td><td>${colones(l.feriados)}</td><td>${colones(l.otros_pagos)}</td><td>${colones(l.pago_extra)}</td><td><strong>${colones(l.bruto)}</strong></td></tr></tbody></table>
       <table><thead><tr><th>CCSS</th><th>Adelantos</th><th>Embargos</th><th>Otros</th><th>Total rebajos</th></tr></thead>
         <tbody><tr><td>${colones(l.ccss_obrera)}</td><td>${colones(l.rebajos.adelantos || 0)}</td><td>${colones(l.rebajos.embargos || 0)}</td><td>${colones(otros)}</td><td><strong>${colones(l.ccss_obrera + l.rebajos_total)}</strong></td></tr></tbody></table>
       <p class="pla-recibo-neto"><span>Total neto a pagar</span><strong>${colones(l.neto)}</strong></p>
