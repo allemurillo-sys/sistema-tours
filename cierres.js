@@ -22,7 +22,8 @@ const cie = {
   usuarios: [],         // usuarios de Operaciones y Administración
   admins: [],
   bitacora: [],          // del cierre abierto
-  vista: "documentos",   // documentos | reporte
+  vista: "documentos",   // documentos | reporte | cargos | cajas
+  cajas: [],             // historial de cajas por turno (caja.js)
   actual: null,          // id del cierre abierto
   mes: "",               // "2026-11"
   vendedor: "",
@@ -99,11 +100,13 @@ async function cieAbrir(recargar = false) {
 
 async function cieCargar() {
   if (!stf.cargado) await stfCargar();
-  const [c, l, a] = await Promise.all([
+  const [c, l, a, k] = await Promise.all([
     db.from("cie_cierres").select("*").order("id", { ascending: false }),
     plaTodo(() => db.from("cie_lineas").select("*").order("cierre_id").order("posicion").order("id")),
-    db.from("perfiles").select("id, nombre, rol, activo").in("rol", ["operaciones", "administrador"]).order("nombre")
+    db.from("perfiles").select("id, nombre, rol, activo").in("rol", ["operaciones", "administrador"]).order("nombre"),
+    typeof cjhCargar === "function" ? cjhCargar().catch(() => []) : []
   ]);
+  cie.cajas = k || [];
   const error = c.error || a.error;
   if (error) throw error;
   if (cieEsAdmin()) {
@@ -132,13 +135,14 @@ async function cieCargarBitacora(id) {
 function ciePintar() {
   const c = cieCierre(cie.actual);
   if (c) return stfRedibujar(htmlCieDoc(c), `cierre-${c.id}`);
-  stfRedibujar(cie.vista === "reporte" ? htmlCieReporte() : cie.vista === "cargos" ? htmlCieCargos() : htmlCieLista(), `cierres-${cie.vista}`);
+  stfRedibujar(cie.vista === "reporte" ? htmlCieReporte() : cie.vista === "cargos" ? htmlCieCargos()
+    : cie.vista === "cajas" ? htmlCieSubnav() + htmlCjhLista(cie.cajas) : htmlCieLista(), `cierres-${cie.vista}`);
 }
 
 function htmlCieSubnav() {
   const op = (v, t) => `<button type="button" class="stf-pill ${cie.vista === v ? "on oscuro" : ""}" data-cie-accion="vista" data-vista="${v}" aria-pressed="${cie.vista === v}">${t}</button>`;
   const pend = cie.cargos.filter((g) => g.estado === "pendiente").length;
-  return `<div class="stf-pills cie-subnav no-imprimir">${op("documentos", "Cierres")}${op("reporte", "Reportes")}${cieEsAdmin() ? op("cargos", `Cargos al responsable${pend ? ` (${pend})` : ""}`) : ""}</div>`;
+  return `<div class="stf-pills cie-subnav no-imprimir">${op("documentos", "Cierres")}${op("reporte", "Reportes")}${typeof htmlCjhLista === "function" ? op("cajas", `Cajas${cie.cajas.some((k) => k.estado === "abierta") ? ` (${cie.cajas.filter((k) => k.estado === "abierta").length} abiertas)` : ""}`) : ""}${cieEsAdmin() ? op("cargos", `Cargos al responsable${pend ? ` (${pend})` : ""}`) : ""}</div>`;
 }
 
 // ---------- Cargos al responsable (cancelaciones que cobra el proveedor) · solo administradores ----------
@@ -745,7 +749,11 @@ $("staffContenido").addEventListener("click", (e) => {
   if (!b) return;
   const c = cieCierre(cie.actual);
   const acciones = {
-    "vista": () => { cie.vista = b.dataset.vista; cie.actual = null; ciePintar(); },
+    "vista": async () => {
+      cie.vista = b.dataset.vista; cie.actual = null;
+      if (cie.vista === "cajas" && typeof cjhCargar === "function") cie.cajas = await cjhCargar().catch(() => cie.cajas);
+      ciePintar();
+    },
     "nuevo": () => cieFormNuevo(),
     "abrir": async () => { cie.actual = Number(b.dataset.id); await cieCargarBitacora(cie.actual).catch(() => (cie.bitacora = [])); ciePintar(); window.scrollTo(0, 0); },
     "volver": () => { cie.actual = null; ciePintar(); },
@@ -783,6 +791,8 @@ $("staffContenido").addEventListener("change", (e) => {
   if (t.id === "cieMes") { if (t.value) cie.mes = t.value; return ciePintar(); }
   if (t.id === "cieVendedor") { cie.vendedor = t.value; return ciePintar(); }
   if (t.id === "cieVerCargos") { cie.verCargos = t.value; return ciePintar(); }
+  if (t.id === "cjhMes") { if (t.value) cjh.mes = t.value; return ciePintar(); }
+  if (t.id === "cjhUsuario") { cjh.usuario = t.value; return ciePintar(); }
   if (t.id === "cieRepTipo") { cie.rep.tipo = t.value; return ciePintar(); }
   if (t.id === "cieRepModo") {
     cie.rep.modo = t.value;

@@ -279,7 +279,7 @@
 .cj-otro input[data-campo="monto"] { text-align: right; }
 .cj-quitar { width: 32px; height: 30px; border: 1px solid #E1C4C0; border-radius: 6px; background: #fff; color: #B83A2E; cursor: pointer; font-size: 16px; line-height: 1; }
 .cj-otros-pie { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.cj-abrir { flex-direction: row; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+.cj-abrir { display: flex; flex-direction: row; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
 .cj-abrir > .btn { margin-left: auto; }
 .cj-fondo { font-size: 15px; text-transform: none; letter-spacing: 0; color: #22343A; }
 .cj-ap-det { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; margin-top: 8px; }
@@ -287,6 +287,25 @@
 .cj-chip { font-size: 12px; padding: 2px 7px; border-radius: 999px; background: #EEF2F0; }
 .cj-otros-lista { margin: 3px 0 0; padding-left: 18px; font-size: 13px; }
 .cj-aviso { color: #8A3B12; margin: 0; }
+/* Caja 18-dic-2026: precarga, revisión, tiquetes, entrega, historial */
+.cj-den-fila input.cj-pre, .cj-tiq input.cj-pre, .cj-muestra.cj-pre { background: #E8F1FB; border-color: #9DBEDF; color: #1D4F7A; }
+.cj-den-fila input.cj-cambio { background: #FFF4DC; border-color: #D9B25C; font-weight: 700; }
+.cj-muestra { display: inline-block; font-size: 11px; padding: 0 6px; border: 1px solid; border-radius: 4px; }
+.cj-origen { margin: 0; }
+.cj-tiq { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 12px; align-items: end; }
+.cj-tiq .nota { margin: 0; align-self: center; }
+.cj-alertas { margin: 0; padding-left: 4px; list-style: none; color: #8A3B12; font-size: 13px; display: flex; flex-direction: column; gap: 3px; }
+p.cj-ok { margin: 0; font-size: 13px; }
+.cj-confirmo { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #23343D; height: 32px; }
+.mn .cj-confirmo input { width: 18px; height: 18px; }
+.mn textarea { font: inherit; font-size: 13px; font-weight: 400; text-transform: none; letter-spacing: 0; padding: 6px 8px; border: 1px solid #C3CFCA; border-radius: 6px; resize: vertical; }
+.cj-paso-titulo { margin: 6px 0 0; font-size: 15px; }
+.cj-entrega { display: grid; grid-template-columns: minmax(180px, auto) 1fr; gap: 8px 16px; }
+.cj-grande { font-size: 18px; text-transform: none; letter-spacing: 0; color: #1F4F38; }
+.cjh-tabla td { vertical-align: top; font-size: 13px; }
+.cjh-notas { min-width: 220px; max-width: 360px; font-size: 12px; }
+.cjh-notas div + div { margin-top: 3px; }
+@media (max-width: 760px) { .cj-entrega { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   .cj-den { grid-template-columns: minmax(0, 1fr); }
   .cj-otro { grid-template-columns: minmax(0, 1fr) 90px; }
