@@ -3374,9 +3374,11 @@ const aIngBadge = f => f.entrada === 'ENTRA' ? '<span class="a-ing">INGRESA HOY<
 // Chips de "Asignada a" en cada fila del reporte
 function aChipsHTML(p){
   if (!O.asigOk || (!O.asig.length && !aPuedeArmar())) return '';
-  const rs = aDe(p.id), f = oFila(p.id);
+  const rs = aDe(p.id), f = oFila(p.id), trabajo = oTarea(f).n <= 4;
+  // Casas sin trabajo para ama de llaves y sin nadie asignado: no se muestra nada (salvo el botón para quien asigna)
+  if (!rs.length && !trabajo && !aPuedeArmar()) return '';
   const chips = rs.length ? rs.map(r => `<span class="a-chip ${r.usuario_id ? '' : 'ext'}" title="${esc(aNomCompleto(r))}">${esc(aCorto(aNomCompleto(r)))}</span>`).join('')
-    : (oTarea(f).n <= 4 ? '<span class="a-chip sin">Sin asignar</span>' : '<span class="a-chip sin-g">Sin asignar</span>');
+    : (trabajo ? '<span class="a-chip sin">Sin asignar</span>' : '');
   return `<div class="a-chips">👥 ${chips}${aPuedeArmar() ? `<button type="button" class="a-btn" data-oasig aria-label="Asignar personal a ${esc(p.nombre)}">${rs.length ? 'Cambiar' : '+ Asignar'}</button>` : ''}</div>`;
 }
 
@@ -3693,7 +3695,7 @@ function aFormPersona(per){
       const f = oFila(p.id), otros = aDe(p.id).filter(x => aClave(x) !== per.clave), i = elegidas.indexOf(p.id);
       return `<label class="a-sel-it"><input type="checkbox" value="${p.id}" ${i >= 0 ? 'checked' : ''}>
         <div class="a-txt"><b>${i >= 0 ? (i + 1) + '. ' : ''}${esc(p.nombre)}</b> ${aIngBadge(f)}
-          <div>${esc(aDetalle(f))} · ${otros.length ? 'ya tiene: ' + otros.map(x => esc(aCorto(aNomCompleto(x)))).join(', ') : 'sin asignar'}</div></div></label>`;
+          <div>${esc(aDetalle(f))}${otros.length ? ' · ya tiene: ' + otros.map(x => esc(aCorto(aNomCompleto(x)))).join(', ') : i >= 0 ? '' : ' · sin asignar'}</div></div></label>`;
     }).join('') : '<div class="loading" style="padding:14px">No hay propiedades en este filtro</div>';
     $('#as-g').textContent = `Guardar (${elegidas.length} ${elegidas.length === 1 ? 'propiedad' : 'propiedades'})`;
     $$('#as-f button').forEach(b => b.classList.toggle('on', b.dataset.f === filtro));
