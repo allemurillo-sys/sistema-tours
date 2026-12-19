@@ -94,7 +94,9 @@ function htmlCjhLista() {
       k.nota_apertura ? `Justificación apertura: ${escapar(k.nota_apertura)}` : "",
       k.nota ? `Nota del conteo: ${escapar(k.nota)}` : "",
       k.nota_queda ? `Fondo: ${escapar(k.nota_queda)}` : "",
-      cjhN(k.sin_entregar) ? `⚠ Cerró con ${k.sin_entregar} cobro(s) sin entregar` : ""
+      cjhN(k.sin_entregar) ? `⚠ Cerró con ${k.sin_entregar} cobro(s) sin entregar` : "",
+      k.tiq_nota ? `Tiquetes de más: ${escapar(k.tiq_nota)}` : "",
+      k.estado === "cerrada" && k.tiq_cierre === 0 ? `🔔 Cerró sin tiquetes: pedir a la jefatura` : ""
     ].filter(Boolean);
     return `<tr>
       <td><button type="button" class="enlace" data-cjh-accion="abrir" data-id="${k.id}"><strong>${escapar(k.numero)}</strong></button>${k.numero_cierre ? `<br><small>${escapar(k.numero_cierre)}</small>` : ""}</td>
@@ -234,7 +236,7 @@ function htmlCjhDetalle(k) {
         <div class="pla-kpis">
           <div><span>Entregó al cerrar</span><b>${k.entrega_crc != null ? `${cajaCRC(k.entrega_crc)} · ${cajaUSD(k.entrega_usd)}` : "—"}</b></div>
           <div><span>Quedó en caja</span><b>${k.queda_crc != null ? `${cajaCRC(k.queda_crc)} · ${cajaUSD(k.queda_usd)}` : "—"}</b>${k.nota_queda ? `<small>${escapar(k.nota_queda)}</small>` : ""}</div>
-          <div><span>Tiquetes</span><b>${k.tiq_apertura ?? "—"} → ${k.tiq_cierre ?? "—"}</b><small>${k.tiq_vendidos != null ? `${k.tiq_vendidos} vendido(s)` : ""}${cjhN(k.tiq_rec_turno) ? ` · ${k.tiq_rec_turno} recibidos` : ""}</small></div>
+          <div><span>Tiquetes</span><b>${k.tiq_apertura ?? "—"} → ${k.tiq_cierre ?? "—"}</b><small>${k.tiq_vendidos != null ? `${k.tiq_vendidos} vendido(s)` : ""}${cjhN(k.tiq_rec_turno) ? ` · ${k.tiq_rec_turno} recibidos` : ""}${k.tiq_nota ? `<br>Justificación: ${escapar(k.tiq_nota)}` : ""}${k.tiq_cierre === 0 ? "<br>Sin tiquetes: pedir a la jefatura" : ""}</small></div>
           <div><span>Cobros sin entregar al cerrar</span><b>${cjhN(k.sin_entregar)}</b></div>
         </div>
         ${cjhBloqueDen("Quedó por denominación", k.queda_detalle)}` : ""}

@@ -106,6 +106,14 @@ function refrescarFilaDen(g, mon, den, input) {
   if (t) t.textContent = cjFmt(mon, cjTotal(g, mon));
 }
 
+// ---------- Recordatorio de tiquetes (0 → pedir a la jefatura; más del máximo → justificar) ----------
+function cjAvisoTiquetes(tiq) {
+  const max = caja.cfg.tiquete.max;
+  if (tiq === 0) return `<p class="cj-aviso-pend">🔔 No tiene ${escapar(caja.cfg.tiquete.nombre)}. Solicítelos a la jefatura.</p>`;
+  if (tiq > max) return `<p class="cj-aviso-pend">⚠ Tiene ${tiq} tiquetes, más de los ${max} que debe tener. Escriba la justificación.</p>`;
+  return "";
+}
+
 // ---------- Otros valores (sin cambios) ----------
 function htmlOtrosValores() {
   const o = caja.ap.otros;
@@ -153,11 +161,12 @@ function htmlAperturaCaja() {
     <section class="mn-card">
       <div class="mn-card-cab"><h3>${escapar(tq.nombre)}</h3><span class="nota">Inventario aparte: no se suma al efectivo · ${cajaUSD(tq.valor)} c/u · máximo ${tq.max}</span></div>
       <div class="cj-tiq">
-        <label class="mn-l">En caja ahora<input id="cjTiqAp" type="number" min="0" max="${tq.max}" step="1" inputmode="numeric" class="${p?.tiquetes != null ? "cj-pre" : ""}" value="${p?.tiquetes ?? ""}" placeholder="0"></label>
+        <label class="mn-l">En caja ahora<input id="cjTiqAp" type="number" min="0" step="1" inputmode="numeric" class="${p?.tiquetes != null ? "cj-pre" : ""}" value="${p?.tiquetes ?? ""}" placeholder="0"></label>
         <label class="mn-l">Recibidos al abrir<small>Reposición entregada hoy</small><input id="cjTiqRecAp" type="number" min="0" step="1" inputmode="numeric" value="" placeholder="0"></label>
         <div class="mn-l">Cierre anterior<strong class="cj-fondo">${p?.tiquetes != null ? `${p.tiquetes} tiquete(s)` : "—"}</strong></div>
         <div class="mn-l">Valor en caja<strong class="cj-fondo" id="cjTiqValorAp">${cajaUSD((p?.tiquetes || 0) * tq.valor)}</strong></div>
       </div>
+      <div id="cjTiqRecAvisoAp"></div>
     </section>
     <section class="mn-card">
       <div class="mn-card-cab"><h3>Otros valores en caja</h3><span class="nota">No se suman al efectivo</span></div>
@@ -184,8 +193,10 @@ function chequeosApertura() {
     a.push(`El efectivo no coincide con lo que quedó al cerrar ${escapar(p.numero)} (${cajaCRC(p.crc)} · ${cajaUSD(p.usd)}): ${cjSobraFalta(crc - Math.round(Number(p.crc)), cjR2(usd - Number(p.usd)))}.`);
   if (crc !== f.CRC || usd !== f.USD)
     a.push(`El fondo no es el fijo (${cajaCRC(f.CRC)} · ${cajaUSD(f.USD)}): ${cjSobraFalta(crc - f.CRC, cjR2(usd - f.USD))}.`);
-  const tiq = cjEntero("cjTiqAp"), rec = cjEntero("cjTiqRecAp") || 0;
-  if (p?.tiquetes != null && tiq != null && tiq !== p.tiquetes + rec)
+  const tiq = cjEntero("cjTiqAp") ?? 0, rec = cjEntero("cjTiqRecAp") || 0;
+  if (tiq > caja.cfg.tiquete.max)
+    a.push(`Tiquetes: tiene ${tiq}, más de los ${caja.cfg.tiquete.max} que debe tener. Justifique por qué.`);
+  if (p?.tiquetes != null && tiq !== p.tiquetes + rec)
     a.push(`Tiquetes: hay ${tiq} y deberían ser ${p.tiquetes + rec} (${p.tiquetes} del cierre anterior${rec ? ` + ${rec} recibidos` : ""}).`);
   return a;
 }
@@ -195,6 +206,7 @@ function refrescarApertura() {
   $("cjFondoTotal").textContent = `${cajaCRC(cjTotal("ap", "CRC"))} · ${cajaUSD(cjTotal("ap", "USD"))}`;
   const tiq = cjEntero("cjTiqAp") || 0;
   $("cjTiqValorAp").textContent = cajaUSD(tiq * caja.cfg.tiquete.valor);
+  $("cjTiqRecAvisoAp").innerHTML = cjAvisoTiquetes(tiq);
   const a = chequeosApertura();
   $("cjChequeos").innerHTML = a.length
     ? `<ul class="cj-alertas">${a.map((x) => `<li>⚠ ${x}</li>`).join("")}</ul>`
@@ -209,9 +221,7 @@ async function accionAbrir(b) {
     $("cjOtros").querySelector(`[data-otro="${mal}"][data-campo="${otros[mal].descripcion ? "monto" : "descripcion"}"]`)?.focus();
     return avisar("En otros valores, cada fila necesita descripción y un monto mayor que cero (o quítela).", "error");
   }
-  const tiq = cjEntero("cjTiqAp");
-  if (tiq == null) { $("cjTiqAp").focus(); return avisar("Escriba cuántos tiquetes tiene en caja (0 si no tiene).", "error"); }
-  if (tiq > caja.cfg.tiquete.max) { $("cjTiqAp").focus(); return avisar(`Los tiquetes en caja son máximo ${caja.cfg.tiquete.max}.`, "error"); }
+  const tiq = cjEntero("cjTiqAp") ?? 0;   // vacío = 0 (no tiene tiquetes)
   const nota = $("cjNotaAp").value.trim();
   if (chequeosApertura().length && !nota) { $("cjNotaAp").focus(); return avisar("Hay diferencias: escriba la justificación antes de abrir.", "error"); }
   if (!$("cjConfirmo").checked) { $("cjConfirmo").focus(); return avisar("Marque «Confirmo que conté el efectivo» para abrir la caja.", "error"); }
@@ -288,7 +298,7 @@ function htmlTurnoCaja() {
       <div class="cj-tiq">
         <div class="mn-l">Al abrir<strong class="cj-fondo">${k.tiq_apertura != null ? k.tiq_apertura : "No registrado"}</strong></div>
         <label class="mn-l">Recibidos en el turno<input id="cjTiqRec" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
-        <label class="mn-l">En caja ahora<input id="cjTiq" type="number" min="0" max="${tq.max}" step="1" inputmode="numeric" placeholder="0"></label>
+        <label class="mn-l">En caja ahora<small>Vacío = 0</small><input id="cjTiq" type="number" min="0" step="1" inputmode="numeric" placeholder="0"></label>
         <div class="mn-l">Vendidos<strong class="cj-fondo" id="cjTiqVend">—</strong></div>
       </div>
       <div class="cj-tiq">
@@ -296,6 +306,8 @@ function htmlTurnoCaja() {
         <label class="mn-l">Efectivo cobrado por tiquetes ₡<small>&nbsp;</small><input id="cjTiqCobCrc" type="number" min="0" step="1" placeholder="0"></label>
         <p class="nota" id="cjTiqSug"></p>
       </div>
+      <div id="cjTiqAviso"></div>
+      <label class="mn-l" id="cjNotaTiqWrap" hidden>Justificación: por qué tiene más tiquetes de los que debe tener (obligatoria)<input id="cjNotaTiq" placeholder="Ej.: la jefatura entregó un paquete extra"></label>
     </section>
 
     <section class="mn-card">
@@ -355,8 +367,8 @@ function datosCierre() {
     const x = (caja.den.conteo.det[m][String(d)] || 0) - (caja.den.queda.det[m][String(d)] || 0);
     if (x > 0) desglose.push(`${x} × ${cjEtq(m, d)}`);
   }));
-  const tiqRec = cjEntero("cjTiqRec") || 0, tiq = cjEntero("cjTiq");
-  const vend = k.tiq_apertura != null && tiq != null ? k.tiq_apertura + tiqRec - tiq : null;
+  const tiqRec = cjEntero("cjTiqRec") || 0, tiq = cjEntero("cjTiq") ?? 0;   // vacío = 0
+  const vend = k.tiq_apertura != null ? k.tiq_apertura + tiqRec - tiq : null;
   return { esp, cnt, dif, qd, ent, excede, desglose, cobUsd, cobCrc, tiq, tiqRec, vend, tq, f,
     hayDif: dif.USD !== 0 || dif.CRC !== 0, noFijo: qd.USD !== f.USD || qd.CRC !== f.CRC };
 }
@@ -378,6 +390,8 @@ function refrescarCierre() {
   // Tiquetes
   $("cjTiqVend").textContent = d.vend == null ? "—" : d.vend < 0 ? `${d.vend} ⚠ revise` : String(d.vend);
   $("cjTiqVend").className = `cj-fondo${d.vend != null && d.vend < 0 ? " cj-dif" : ""}`;
+  $("cjTiqAviso").innerHTML = cjAvisoTiquetes(d.tiq);
+  $("cjNotaTiqWrap").hidden = !(d.tiq > d.tq.max);
   $("cjTiqSug").innerHTML = d.vend > 0 ? `${d.vend} vendido(s) × ${cajaUSD(d.tq.valor)} = <strong>${cajaUSD(d.vend * d.tq.valor)}</strong> (referencia)` : "";
   // Queda en caja
   const est = [];
@@ -394,8 +408,7 @@ function refrescarCierre() {
 async function accionCerrar(b) {
   const d = datosCierre();
   if (!d.cnt.USD && !d.cnt.CRC && !confirm("El conteo físico está en cero. ¿Seguro que no hay efectivo en la caja?")) return;
-  if (d.tiq == null) { $("cjTiq").focus(); return avisar("Escriba cuántos tiquetes le quedan en caja (0 si no tiene).", "error"); }
-  if (d.tiq > d.tq.max) { $("cjTiq").focus(); return avisar(`Los tiquetes en caja son máximo ${d.tq.max}.`, "error"); }
+  if (d.tiq > d.tq.max && !$("cjNotaTiq").value.trim()) { $("cjNotaTiq").focus(); return avisar(`Tiene más de ${d.tq.max} tiquetes: escriba la justificación.`, "error"); }
   if (d.vend != null && d.vend < 0) { $("cjTiqRec").focus(); return avisar("Los tiquetes no cuadran: tiene más de los que abrió. Anote los recibidos en el turno.", "error"); }
   if (d.hayDif && !$("cjNota").value.trim()) { $("cjNota").focus(); return avisar("Hay diferencia en el conteo: escriba la explicación.", "error"); }
   if (d.excede.length) return avisar("En «Queda en caja» no puede dejar más billetes o monedas de los que contó.", "error");
@@ -408,7 +421,8 @@ async function accionCerrar(b) {
     const { data, error } = await db.rpc("cerrar_caja_v2", {
       p_caja: caja.actual.id, p_conteo: cjLimpio(caja.den.conteo.det), p_queda: cjLimpio(caja.den.queda.det),
       p_tiquetes: d.tiq, p_tiq_recibidos: d.tiqRec, p_tiq_cobro_usd: d.cobUsd, p_tiq_cobro_crc: d.cobCrc,
-      p_nota: $("cjNota").value.trim() || null, p_nota_queda: $("cjNotaQueda").value.trim() || null, p_entrega: $("cjEntrega").value });
+      p_nota: $("cjNota").value.trim() || null, p_nota_queda: $("cjNotaQueda").value.trim() || null, p_entrega: $("cjEntrega").value,
+      p_nota_tiq: d.tiq > d.tq.max ? $("cjNotaTiq").value.trim() : null });
     if (error) return fallo(error, "No se pudo cerrar la caja.");
     avisar(`Caja cerrada · cierre ${data.cierre}.${data.sin_entregar ? ` Quedó anotado que ${data.sin_entregar} cobro(s) no se habían entregado.` : ""}`);
     await abrirVentanaCaja();
