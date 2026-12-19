@@ -418,6 +418,62 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
     nav.menu a.thot-movil:first-of-type{border-left:1px solid rgba(255,255,255,.18);border-radius:0 9px 9px 0}
     nav.menu button,nav.menu a.thot-movil{min-width:0;padding-left:2px;padding-right:2px}
   }
+
+/* ---------- Asignación de personal (Reporte de Limpieza) ---------- */
+.a-modos{display:flex;gap:6px;margin:0 0 12px}
+.a-modos button{flex:0 0 auto;border:1px solid var(--line);background:#fff;border-radius:99px;padding:8px 16px;font-weight:700;cursor:pointer;font-size:13.5px;color:var(--ink)}
+.a-modos button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.a-ing{display:inline-block;font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:6px;background:#fff3df;color:#9a5b0c;white-space:nowrap;letter-spacing:.02em}
+.a-chips{display:flex;flex-wrap:wrap;gap:4px;align-items:center;margin-top:4px}
+.a-chip{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:#e1efec;color:#1f5d55;white-space:nowrap}
+.a-chip.ext{background:#ecebe8;color:#4b5256}
+.a-chip.sin{background:var(--alta-bg);color:var(--alta)}
+.a-chip.sin-g{background:#f0eeea;color:var(--muted);font-weight:600}
+.a-btn{border:1px dashed #b9b3a9;background:#fff;border-radius:99px;font-size:11.5px;font-weight:700;padding:2px 9px;cursor:pointer;color:var(--brand-2)}
+.a-mia{background:var(--panel);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px;margin-bottom:14px;border-top:4px solid var(--brand-2)}
+.a-mia h3{margin:0;font-size:17px}
+.a-mia .a-sub{font-size:12.5px;color:var(--muted);margin:2px 0 10px}
+.a-mia .a-vacia{color:var(--muted);font-size:14px;padding:6px 0 2px}
+.a-casa{border:1px solid var(--line);border-radius:12px;padding:11px 12px;margin-top:8px;background:#fff}
+.a-casa-h{display:flex;align-items:center;gap:9px}
+.a-n{flex:none;width:26px;height:26px;border-radius:99px;background:var(--brand);color:#fff;font-size:12.5px;font-weight:800;display:grid;place-items:center}
+.a-casa-t{flex:1;min-width:0}
+.a-casa-t b{font-size:15.5px}
+.a-det{font-size:12px;color:var(--muted);font-weight:600;margin-top:1px}
+.a-casa .o-limp{margin-top:9px}
+.a-sinasig{background:var(--alta-bg);border:1px solid #f3c2bc;color:var(--alta);border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:600;margin-bottom:12px}
+.a-pub{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:12px;font-size:13px;color:var(--muted)}
+.a-pub .a-pub-b{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+.a-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.a-per{background:var(--panel);border-radius:var(--radius);box-shadow:var(--shadow);padding:12px}
+.a-per-h{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.a-ini{flex:none;width:32px;height:32px;border-radius:99px;background:#e1efec;color:#1f5d55;font-weight:800;font-size:12.5px;display:grid;place-items:center}
+.a-per-h .a-pn{flex:1;min-width:0}
+.a-per-h .a-pn b{display:block;font-size:15px}
+.a-per-h .a-pn small{color:var(--muted);font-size:11.5px;font-weight:600}
+.a-it{display:flex;align-items:center;gap:7px;padding:7px 8px;border:1px solid #efece6;border-radius:10px;background:#faf9f7;margin-top:6px}
+.a-it .a-num{width:16px;text-align:right;color:var(--muted);font-size:12px;font-weight:700}
+.a-it .a-txt{flex:1;min-width:0}
+.a-it .a-txt b{font-size:13.5px}
+.a-it .a-txt div{font-size:11.5px;color:var(--muted);font-weight:600}
+.a-mv{border:1px solid var(--line);background:#fff;border-radius:7px;width:30px;height:30px;cursor:pointer;font-size:11px;color:var(--brand-2);flex:none}
+.a-mv.x{color:var(--alta)}
+.a-add{margin-top:8px;border:1px dashed #b9b3a9;background:#fff;border-radius:9px;padding:7px 11px;font-weight:700;font-size:12.5px;cursor:pointer;color:var(--ink)}
+.a-otros{margin-top:16px}
+.a-otros .a-chips{gap:6px}
+.a-otros .a-btn{font-size:13px;padding:6px 12px}
+.a-sel-it{display:flex;align-items:center;gap:10px;padding:9px 6px;border-top:1px solid var(--line);cursor:pointer}
+.a-sel-it:first-child{border-top:0}
+.a-sel-it input{width:20px;height:20px;accent-color:var(--brand-2);flex:none;margin:0}
+.a-sel-it .a-txt{flex:1;min-width:0}
+.a-sel-it .a-txt div{font-size:12px;color:var(--muted);font-weight:600}
+.a-sel-lista{max-height:52vh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:0 8px;margin-top:8px}
+@media (max-width:760px){
+  .a-grid{grid-template-columns:1fr}
+  .a-mia .o-limp{grid-template-columns:repeat(4,1fr) 44px}
+  .a-pub .a-pub-b{margin-left:0;width:100%}
+  .a-pub .a-pub-b .btn{flex:1}
+}
 </style>
 </head>
 <body>
@@ -622,6 +678,14 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
       </div>
       <div class="o-dia" id="o-dia"></div>
       <div class="o-bita" id="o-bita"></div>
+      <!-- Asignación de personal: "Mi asignación de hoy" (lo que le toca a la persona conectada) -->
+      <div id="a-mia"></div>
+      <div class="a-modos hidden" id="a-modos" role="tablist" aria-label="Vista del reporte">
+        <button type="button" data-amodo="prop" role="tab">🏠 Por propiedad</button>
+        <button type="button" data-amodo="persona" role="tab">👥 Por persona</button>
+      </div>
+      <div id="a-persona" class="hidden"></div>
+      <div id="o-vprop">
       <div class="o-stats" id="o-stats"></div>
       <div class="o-stats limp" id="o-stats-l"></div>
       <div class="filters">
@@ -653,6 +717,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
       </div>
       <div id="o-aviso"></div>
       <div class="o-tabla" id="o-lista"></div>
+      </div>
     </section>
 
     <!-- MANTENIMIENTO -->
@@ -929,7 +994,9 @@ function aplicarPermisos(){
   $('#n-ver-estado').classList.toggle('hidden', tengo('panel'));
   armarDestinos();
 }
-const vistaInicial = () => tengo('panel') ? 'panel' : tengo('crear_reportes') ? 'nuevo' : 'mis';
+// La mucama, en horario de trabajo (8:00 a. m. al cierre), entra directo a su asignación del Reporte de Limpieza
+const vistaInicial = () => (S.perfil?.rol === 'mucama' && puedeOcup() && oHoraCR() >= O_INICIO_LIMPIEZA && oHoraCR() < O_CIERRE) ? 'ocupacion'
+  : tengo('panel') ? 'panel' : tengo('crear_reportes') ? 'nuevo' : 'mis';
 
 function mostrarLogin(msg){
   clearTimeout(reintentoT);
@@ -1120,6 +1187,11 @@ function conectarTiempoReal(){
         clearTimeout(O.recargaT);
         O.recargaT = setTimeout(() => { if (S.vista === 'ocupacion') cargarOcupacion(true); }, 500);
       })
+      // Asignación de personal: cuando la ama de llaves asigna o cambia algo, se ve en todos los dispositivos
+      .on('postgres_changes', { event:'*', schema:'hv', table:'asignacion' }, () => {
+        clearTimeout(O.recargaT);
+        O.recargaT = setTimeout(() => { if (S.vista === 'ocupacion') cargarOcupacion(true); }, 500);
+      })
       .subscribe();
     // A las 8:15 p. m. el tablero abierto pasa solo a "solo lectura"; a medianoche cambia el aviso de ingresos
     S.intervalos.push(setInterval(() => {
@@ -1298,7 +1370,7 @@ function toastOcupacion(n){
   el.className = 'toast notif' + (alerta ? ' o-toast-alerta' : ''); el.dataset.tipo = 'notif';
   el.innerHTML = `<div class="tt">${esc(n.numero_caso || 'Limpieza')}</div>
     <div class="tb">${n.propiedad_nombre ? `<b>${esc(n.propiedad_nombre)}</b><br>` : ''}<span style="font-size:13px">${esc(n.mensaje)}</span></div>
-    <div class="ta"><button class="btn sec sm" data-cerrar>Ocultar</button><button class="btn sm" data-ver>Ver tablero</button></div>`;
+    <div class="ta"><button class="btn sec sm" data-cerrar>Ocultar</button><button class="btn sm" data-ver>${/^👥/.test(n.numero_caso || '') ? 'Ver mi asignación' : 'Ver tablero'}</button></div>`;
   el.querySelector('[data-cerrar]').onclick = () => el.remove();
   el.querySelector('[data-ver]').onclick = () => { el.remove(); abrirNotif(n); };
   $('#toasts').prepend(el);
@@ -1315,7 +1387,7 @@ function toastRespaldo(n){
   $('#toasts').prepend(el);
   beep();
 }
-function irAOcupacionHoy(f){ O.fecha = /^\d{4}-\d{2}-\d{2}$/.test(f || '') ? f : oHoy(); O.filtro = 'todas'; cerrarModal(); irA('ocupacion'); }
+function irAOcupacionHoy(f){ O.fecha = /^\d{4}-\d{2}-\d{2}$/.test(f || '') ? f : oHoy(); O.filtro = 'todas'; O.modo = 'prop'; cerrarModal(); irA('ocupacion'); }
 function abrirOcupPush(f){
   if (!S.perfil) { S.ocupPendiente = f || true; return; }
   const ids = S.notifs.filter(n => !n.leida && n.tipo === 'ocupacion').map(n => n.id);
@@ -3196,7 +3268,8 @@ async function historialClaves(filtro, titulo, sub){
      cuando pasan por la propiedad: Lista, Sucia, Pendiente o Bloqueada
    ===================================================================== */
 const O = { fecha:null, filas:new Map(), ultima:new Map(), dia:null, cargado:false, recargaT:null, pend:false, filtro:'todas', cerradoPintado:null, orden:null,
-  enVuelo:0, gen:0, colas:new Map(), filasPend:new Set() };
+  enVuelo:0, gen:0, colas:new Map(), filasPend:new Set(),
+  asig:[], ext:[], modo:'prop', asigOk:true };   // asignación de personal del día
 const O_CIERRE = '20:15';            // a esta hora el tablero del día se archiva (solo lectura)
 const O_INGRESO = '3:00 p. m.';      // hora de ingreso de todas las propiedades
 // "Amanece": cómo inicia la propiedad · "Queda": cómo estará (en la base de datos: estado / entrada)
@@ -3267,6 +3340,45 @@ const oHorarioLimpieza = () => O.fecha === oHoy() && oHoraCR() >= O_INICIO_LIMPI
 // Propiedades del reporte a las que Operaciones aún no les pone "Amanece" y "Queda"
 const oIncompletas = () => oProps().filter(p => { const f = oFila(p.id); return !f.estado || !f.entrada; });
 const oPuedeLimpiar = () => tengo('ocupacion_limpieza') && oHorarioLimpieza() && !oIncompletas().length;
+// Mucamas: si el día ya tiene asignación, solo marcan las casas asignadas a ellas (compartida: cualquiera de las asignadas)
+const oPuedeLimpiarProp = pid => oPuedeLimpiar() && !(S.perfil?.rol === 'mucama' && O.asig.length && !aMiaProp(pid));
+
+/* ---------- Asignación de personal ---------- */
+const A_ROLES = ['mucama', 'supervisora', 'ama_llaves'];
+const aDe = pid => O.asig.filter(r => r.propiedad_id === pid);
+const aMiaProp = pid => O.asig.some(r => r.propiedad_id === pid && r.usuario_id === S.user?.id);
+const aClave = r => r.usuario_id ? 'u:' + r.usuario_id : 'e:' + r.externo_id;
+const aExt = id => O.ext.find(x => x.id === id);
+const aNomCompleto = r => r.usuario_id ? nombre(r.usuario_id) : (aExt(r.externo_id)?.nombre || '—');
+const aCorto = n => String(n || '—').trim().split(/\s+/)[0];
+const aIniciales = n => String(n || '?').trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+// Se arma solo cuando Operaciones ya terminó el reporte del día, y mientras el día no esté cerrado
+const aPuedeArmar = () => O.asigOk && tengo('asignacion_editar') && !oCerrado() && O.fecha >= oHoy() && !!O.dia?.terminado_en;
+// Propiedades con trabajo para ama de llaves que nadie tiene asignadas
+const aSinAsignar = () => oProps().filter(p => oTarea(oFila(p.id)).n <= 4 && !aDe(p.id).length);
+// Todas las personas que se pueden asignar (con o sin casas hoy)
+function aPersonas(){
+  const m = new Map();
+  Object.values(S.perfiles).filter(p => p.activo !== false && A_ROLES.includes(p.rol))
+    .forEach(p => m.set('u:' + p.id, { clave:'u:' + p.id, usuario_id:p.id, externo_id:null, nombre:p.nombre, rol:ROL[p.rol] || p.rol, ext:false, casas:[] }));
+  O.ext.filter(x => x.activo).forEach(x => m.set('e:' + x.id, { clave:'e:' + x.id, usuario_id:null, externo_id:x.id, nombre:x.nombre, rol:'Sin usuario · no recibe avisos', ext:true, casas:[] }));
+  [...O.asig].sort((a, b) => a.orden - b.orden).forEach(r => {
+    const k = aClave(r);
+    if (!m.has(k)) m.set(k, { clave:k, usuario_id:r.usuario_id, externo_id:r.externo_id, nombre:aNomCompleto(r), rol:r.usuario_id ? (ROL[S.perfiles[r.usuario_id]?.rol] || '') : 'Sin usuario', ext:!r.usuario_id, casas:[] });
+    m.get(k).casas.push(r.propiedad_id);
+  });
+  return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+}
+const aDetalle = f => `${f.estado ? O_AMANECE[f.estado] : '—'} → ${f.entrada ? O_QUEDA[f.entrada] : '—'}`;
+const aIngBadge = f => f.entrada === 'ENTRA' ? '<span class="a-ing">INGRESA HOY</span>' : '';
+// Chips de "Asignada a" en cada fila del reporte
+function aChipsHTML(p){
+  if (!O.asigOk || (!O.asig.length && !aPuedeArmar())) return '';
+  const rs = aDe(p.id), f = oFila(p.id);
+  const chips = rs.length ? rs.map(r => `<span class="a-chip ${r.usuario_id ? '' : 'ext'}" title="${esc(aNomCompleto(r))}">${esc(aCorto(aNomCompleto(r)))}</span>`).join('')
+    : (oTarea(f).n <= 4 ? '<span class="a-chip sin">Sin asignar</span>' : '<span class="a-chip sin-g">Sin asignar</span>');
+  return `<div class="a-chips">👥 ${chips}${aPuedeArmar() ? `<button type="button" class="a-btn" data-oasig aria-label="Asignar personal a ${esc(p.nombre)}">${rs.length ? 'Cambiar' : '+ Asignar'}</button>` : ''}</div>`;
+}
 
 async function cargarOcupacion(silencioso){
   if (!S.perfil || !puedeOcup()) return;
@@ -3281,10 +3393,12 @@ async function cargarOcupacion(silencioso){
     await cargarPropiedades();
   }
   const gen = O.gen;
-  const [a, b, d] = await Promise.all([
+  const [a, b, d, as, ex] = await Promise.all([
     sb.from('ocupacion').select('*').eq('fecha', f),
     sb.rpc('ocupacion_ultima_limpieza', { p_fecha:f }),
-    sb.from('ocupacion_dia').select('*').eq('fecha', f).maybeSingle()
+    sb.from('ocupacion_dia').select('*').eq('fecha', f).maybeSingle(),
+    sb.from('asignacion').select('*').eq('fecha', f).order('orden'),
+    sb.from('personal_externo').select('*').order('nombre')
   ]);
   if (f !== O.fecha) return;                       // cambiaron de día mientras cargaba
   // Si mientras cargaba se guardó algo (o hay guardados en curso), estos datos ya son viejos:
@@ -3298,6 +3412,9 @@ async function cargarOcupacion(silencioso){
   O.filas = new Map((a.data || []).map(r => [r.propiedad_id, r]));
   O.ultima = new Map((b.data || []).map(r => [r.propiedad_id, r]));
   O.dia = d.data || null;
+  O.asigOk = !as.error;                            // si la base de datos aún no tiene la asignación, todo sigue igual
+  O.asig = as.data || [];
+  O.ext = ex.data || [];
   O.cargado = true;
   if (S.vista !== 'ocupacion') return;
   // Si alguien está escribiendo en el tablero, se repinta cuando termine (para no borrarle lo que escribe)
@@ -3367,6 +3484,7 @@ function pintarOcupacion(){
        : f === hoy ? `<span class="o-abierto">Se archiva hoy a las 8:15 p. m.</span>` : '');
   $('#o-f').value = [...$('#o-f').options].some(o => o.value === O.filtro) ? O.filtro : '';
   pintarStatsOcup();
+  aPintar();
 
   const avisos = [];
   const pend = oProps().filter(p => oIngresoPend(oFila(p.id)));
@@ -3404,7 +3522,7 @@ function pintarOcupacion(){
 }
 
 function oFilaHTML(p){
-  const f = oFila(p.id), ed = oEditar(), lim = oPuedeLimpiar();
+  const f = oFila(p.id), ed = oEditar(), lim = oPuedeLimpiarProp(p.id);
   // Queda: si amanece Ocupada solo puede quedar Ocupada; si no, nunca "Ocupada (sigue)"
   const opcQueda = Object.keys(O_QUEDA).filter(k => f.estado === 'OCUPADA' ? k === 'OCUPADA' : k !== 'OCUPADA');
   const sel = (c, mapa, claves, v) => `<select class="o-sel o-v-${esc(v || '')}" data-c="${c}" aria-label="${c === 'estado' ? 'Amanece' : 'Queda'} · ${esc(p.nombre)}">
@@ -3429,6 +3547,7 @@ function oFilaHTML(p){
   return `<div class="o-row ${oIngresoPend(f) ? 'o-pend' : ''}" data-pid="${p.id}">
     <div class="o-nom"><div style="min-width:0"><span>${esc(p.nombre)}</span>
       <div class="o-tarea t-${tarea.c}">${tarea.ic} ${esc(tarea.txt)}</div>
+      ${aChipsHTML(p)}
       ${oEstadiaHTML(f)}
       ${f.nota ? `<div class="o-nota">📝 ${esc(f.nota)}</div>` : ''}</div>
       ${ed ? `<button type="button" class="o-ren" data-onota title="Nota de recepción" aria-label="Nota de recepción">📝</button>` : ''}
@@ -3467,6 +3586,253 @@ function oActualizarEnSitio(el, pid){
       c.value = v; c.className = 'o-sel o-v-' + v;
     } else if (String(c.value) !== String(v)) c.value = v;
   });
+}
+
+/* ---------- Asignación de personal: pantallas ---------- */
+function aPintar(){
+  aPintarMia();
+  const verModos = O.asigOk && (O.asig.length > 0 || aPuedeArmar());
+  if (!verModos) O.modo = 'prop';
+  $('#a-modos').classList.toggle('hidden', !verModos);
+  $$('#a-modos [data-amodo]').forEach(b => { const on = b.dataset.amodo === O.modo; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  $('#o-vprop').classList.toggle('hidden', O.modo === 'persona');
+  $('#a-persona').classList.toggle('hidden', O.modo !== 'persona');
+  if (O.modo === 'persona') aPintarPersona();
+}
+
+// "Mi asignación de hoy": las casas de la persona conectada, en su orden, con los botones de limpieza
+function aPintarMia(){
+  const box = $('#a-mia');
+  if (!O.asigOk || !S.perfil) return box.innerHTML = '';
+  const mias = O.asig.filter(r => r.usuario_id === S.user.id).sort((a, b) => a.orden - b.orden);
+  const esPersonal = A_ROLES.includes(S.perfil.rol);
+  const hoy = O.fecha === oHoy();
+  if (!mias.length) {
+    // A la mucama se le explica por qué aún no ve casas; a los demás no se les muestra nada
+    if (S.perfil.rol !== 'mucama' || !hoy || oCerrado()) return box.innerHTML = '';
+    const pub = !!O.dia?.asig_publicada_en;
+    return box.innerHTML = `<div class="a-mia"><h3>Mi asignación de hoy</h3>
+      <div class="a-vacia">${!O.dia?.terminado_en ? '⏳ Operaciones todavía está preparando el Reporte de Limpieza. Cuando la ama de llaves publique la asignación le llegará un aviso.'
+        : pub ? 'Hoy no tiene casas asignadas. Si la ama de llaves le asigna una, le llegará un aviso.'
+        : '⏳ Todavía no hay asignación para hoy. Cuando la ama de llaves la publique le llegará un aviso.'}</div></div>`;
+  }
+  const quien = O.dia?.asig_publicada_por ? `asignada por ${esc(aCorto(nombre(O.dia.asig_publicada_por)))}${O.dia.asig_publicada_en ? ', ' + esc(oHora(O.dia.asig_publicada_en)) : ''}` : 'aún sin publicar';
+  box.innerHTML = `<div class="a-mia"><h3>${hoy ? 'Mi asignación de hoy' : 'Mi asignación · ' + esc(oFechaTxt(O.fecha, true))}</h3>
+    <div class="a-sub">${mias.length} ${mias.length === 1 ? 'casa' : 'casas'} · ${quien}${esPersonal && S.perfil.rol === 'mucama' ? ' · solo puede marcar sus casas (también las compartidas)' : ''}</div>
+    ${mias.map((r, i) => {
+      const f = oFila(r.propiedad_id), otros = aDe(r.propiedad_id).filter(x => x.id !== r.id);
+      const lim = oPuedeLimpiarProp(r.propiedad_id);
+      const botones = lim ? Object.keys(O_LIMP).map(k => `<button type="button" class="o-lb l-${k} ${f.limpieza === k ? 'on' : ''}" data-limp="${k}"><span class="o-ic">${O_LIMP_IC[k]}</span> <span>${O_LIMP[k]}</span></button>`).join('')
+          + `<button type="button" class="o-lb o-nb" data-lnota title="Agregar nota o quitar la marca" aria-label="Nota de limpieza">📝</button>`
+        : (f.limpieza ? `<span class="o-lc l-${f.limpieza}">${O_LIMP_IC[f.limpieza]} ${O_LIMP[f.limpieza]}</span>` : '<span class="o-lc l-vacio">Sin marcar</span>');
+      return `<div class="a-casa" data-pid="${r.propiedad_id}">
+        <div class="a-casa-h"><span class="a-n">${i + 1}</span>
+          <div class="a-casa-t"><b>${esc(nombreProp(r.propiedad_id))}</b>
+            <div class="a-det">${esc(aDetalle(f))}${f.pax ? ' · ' + f.pax + ' pax' : ''}${otros.length ? ' · Compartida con ' + otros.map(x => esc(aCorto(aNomCompleto(x)))).join(' y ') : ''}</div></div>
+          ${aIngBadge(f)}</div>
+        <div class="o-limp">${botones}${f.limpieza ? `<div class="o-quien">Marcó: <b>${esc(quienRol(f.limpieza_por))}</b> · ${oHora(f.limpieza_en)}</div>` : ''}</div>
+      </div>`;
+    }).join('')}</div>`;
+}
+
+// Vista "Por persona": la ama de llaves arma el día
+function aPintarPersona(){
+  const box = $('#a-persona'), puede = aPuedeArmar();
+  const pers = aPersonas(), con = pers.filter(p => p.casas.length), sin = pers.filter(p => !p.casas.length);
+  const dia = O.dia, pub = !!dia?.asig_publicada_en;
+  let h = '';
+  if (!dia?.terminado_en && !oCerrado()) h += `<div class="o-aviso">📝 La asignación se arma cuando Operaciones marque <b>Reporte terminado</b> en este día.</div>`;
+  else if (!tengo('asignacion_editar') && !O.asig.length) h += `<div class="o-aviso">Todavía no hay asignación para este día.</div>`;
+  h += `<div class="a-pub"><span>${pub ? `📣 Publicada por <b>${esc(nombre(dia.asig_publicada_por))}</b> · ${esc(fecha(dia.asig_publicada_en))}${dia.asig_avisos > 1 ? ' (actualizada)' : ''}. Los cambios se avisan solos a la persona y al grupo.`
+      : O.asig.length ? '⏳ <b>Sin publicar</b>: el personal todavía no recibe su asignación.' : ''}</span>
+    ${puede ? `<div class="a-pub-b">
+      <button type="button" class="btn sec sm" id="a-ext">+ Persona sin usuario</button>
+      <button type="button" class="btn sm ${pub ? 'sec' : 'ok'}" id="a-publicar" ${O.asig.length ? '' : 'disabled'}>${pub ? '📣 Volver a enviar resumen' : '📣 Publicar asignación'}</button></div>` : ''}</div>`;
+  const sa = aSinAsignar();
+  if (sa.length && (puede || O.asig.length)) h += `<div class="a-sinasig">⚠️ ${sa.length} ${sa.length === 1 ? 'propiedad con trabajo sin asignar' : 'propiedades con trabajo sin asignar'}: ${sa.map(p => esc(p.nombre) + ' (' + esc(aDetalle(oFila(p.id))) + ')').join(', ')}</div>`;
+  h += `<div class="a-grid">${con.map(p => `<div class="a-per" data-per="${esc(p.clave)}">
+      <div class="a-per-h"><span class="a-ini">${esc(aIniciales(p.nombre))}</span>
+        <div class="a-pn"><b>${esc(p.nombre)}</b><small>${esc(p.rol)} · ${p.casas.length} ${p.casas.length === 1 ? 'casa' : 'casas'}</small></div></div>
+      ${p.casas.map((pid, i) => { const f = oFila(pid), otros = aDe(pid).filter(x => aClave(x) !== p.clave);
+        return `<div class="a-it"><span class="a-num">${i + 1}</span>
+          <div class="a-txt"><b>${esc(nombreProp(pid))}</b> ${aIngBadge(f)}
+            <div>${esc(aDetalle(f))}${f.limpieza ? ' · ' + O_LIMP_IC[f.limpieza] + ' ' + O_LIMP[f.limpieza] : ''}${otros.length ? ' · con ' + otros.map(x => esc(aCorto(aNomCompleto(x)))).join(' y ') : ''}</div></div>
+          ${puede ? `<button type="button" class="a-mv" data-amv="-1" data-pid="${pid}" aria-label="Subir ${esc(nombreProp(pid))}" ${i ? '' : 'disabled'}>▲</button>
+          <button type="button" class="a-mv" data-amv="1" data-pid="${pid}" aria-label="Bajar ${esc(nombreProp(pid))}" ${i < p.casas.length - 1 ? '' : 'disabled'}>▼</button>
+          <button type="button" class="a-mv x" data-aqu data-pid="${pid}" aria-label="Quitar ${esc(nombreProp(pid))} a ${esc(p.nombre)}">✕</button>` : ''}
+        </div>`; }).join('')}
+      ${puede ? `<button type="button" class="a-add" data-aadd>+ Agregar propiedad</button>` : ''}
+    </div>`).join('')}</div>`;
+  if (!con.length && O.asig.length === 0 && puede) h += `<div class="loading" style="padding:14px">Elija abajo a una persona para empezar a asignar.</div>`;
+  if (puede && sin.length) h += `<div class="a-otros"><div class="sec-t">Sin casas ${O.fecha === oHoy() ? 'hoy' : 'este día'} · toque para asignar</div>
+    <div class="a-chips">${sin.map(p => `<button type="button" class="a-btn" data-anuevo="${esc(p.clave)}">${esc(p.nombre)}${p.ext ? ' · sin usuario' : ''}</button>`).join('')}</div>
+    ${O.ext.some(x => x.activo) ? `<div style="margin-top:8px"><button type="button" class="btn sec sm" id="a-ext-lista">Personas sin usuario…</button></div>` : ''}</div>`;
+  box.innerHTML = h;
+}
+
+const aPersonaDe = clave => aPersonas().find(p => p.clave === clave);
+// Guarda la lista completa (en orden) de una persona; la base de datos avisa si la asignación ya fue publicada
+async function aGuardar(per, pids){
+  const { error } = await sb.rpc('asignacion_persona', { p_fecha:O.fecha, p_usuario:per.usuario_id, p_externo:per.externo_id, p_propiedades:pids });
+  if (error) { aviso(errMsg(error), true); cargarOcupacion(true); return false; }
+  // Copia local inmediata (luego llega la real por tiempo real)
+  O.asig = O.asig.filter(r => aClave(r) !== per.clave).concat(pids.map((pid, i) => ({ id:-(Date.now() + i), fecha:O.fecha, propiedad_id:pid, usuario_id:per.usuario_id, externo_id:per.externo_id, orden:i + 1 })));
+  pintarOcupacion();
+  clearTimeout(O.recargaT); O.recargaT = setTimeout(() => cargarOcupacion(true), 600);
+  return true;
+}
+
+// Elegir las casas de una persona (marcar en el orden del recorrido)
+function aFormPersona(per){
+  if (!aPuedeArmar()) return;
+  let elegidas = [...per.casas], filtro = 'trabajo';
+  const pinta = () => {
+    const props = oProps().filter(p => filtro === 'todas' || elegidas.includes(p.id)
+      || (filtro === 'trabajo' ? oTarea(oFila(p.id)).n <= 4 || oTarea(oFila(p.id)).n >= 10 : !aDe(p.id).length));
+    $('#as-l').innerHTML = props.length ? props.map(p => {
+      const f = oFila(p.id), otros = aDe(p.id).filter(x => aClave(x) !== per.clave), i = elegidas.indexOf(p.id);
+      return `<label class="a-sel-it"><input type="checkbox" value="${p.id}" ${i >= 0 ? 'checked' : ''}>
+        <div class="a-txt"><b>${i >= 0 ? (i + 1) + '. ' : ''}${esc(p.nombre)}</b> ${aIngBadge(f)}
+          <div>${esc(aDetalle(f))} · ${otros.length ? 'ya tiene: ' + otros.map(x => esc(aCorto(aNomCompleto(x)))).join(', ') : 'sin asignar'}</div></div></label>`;
+    }).join('') : '<div class="loading" style="padding:14px">No hay propiedades en este filtro</div>';
+    $('#as-g').textContent = `Guardar (${elegidas.length} ${elegidas.length === 1 ? 'propiedad' : 'propiedades'})`;
+    $$('#as-f button').forEach(b => b.classList.toggle('on', b.dataset.f === filtro));
+  };
+  if (!abrirModal(`<div class="m-head"><div><h3>Propiedades para ${esc(per.nombre)}</h3>
+      <div style="color:var(--muted);font-size:13px">Marque en el orden del recorrido · ${esc(oFechaTxt(O.fecha, true))}</div></div><button class="x" data-x aria-label="Cerrar">✕</button></div>
+    <div class="m-body">
+      <div class="subtabs" id="as-f"><button type="button" data-f="trabajo">Con trabajo hoy</button><button type="button" data-f="sin">Sin asignar</button><button type="button" data-f="todas">Todas</button></div>
+      <div class="a-sel-lista" id="as-l"></div>
+      <p style="font-size:12.5px;color:var(--muted);margin:8px 0 0">Una casa puede tener más de una persona; si ya tiene a alguien, se muestra su nombre.</p>
+      <div class="err" id="as-err"></div>
+      <button class="btn block" type="button" id="as-g">Guardar</button>
+    </div>`)) return;
+  pinta();
+  $('#as-f').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filtro = b.dataset.f; pinta(); } };
+  $('#as-l').onchange = e => {
+    const id = +e.target.value; if (!id) return;
+    elegidas = e.target.checked ? [...elegidas.filter(x => x !== id), id] : elegidas.filter(x => x !== id);
+    pinta();
+  };
+  $('#as-g').onclick = async () => { $('#as-g').disabled = true; if (await aGuardar(per, elegidas)) cerrarModal(); else $('#as-g').disabled = false; };
+}
+
+// Desde una fila del reporte: elegir quién va a esa propiedad
+function aFormProp(pid){
+  if (!aPuedeArmar()) return;
+  const pers = aPersonas(), antes = new Set(aDe(pid).map(aClave));
+  if (!abrirModal(`<div class="m-head"><div><h3>${esc(nombreProp(pid))}</h3>
+      <div style="color:var(--muted);font-size:13px">¿Quién va a esta propiedad? · ${esc(oFechaTxt(O.fecha, true))}</div></div><button class="x" data-x aria-label="Cerrar">✕</button></div>
+    <div class="m-body">
+      <div class="a-sel-lista">${pers.map(p => `<label class="a-sel-it"><input type="checkbox" value="${esc(p.clave)}" ${antes.has(p.clave) ? 'checked' : ''}>
+        <div class="a-txt"><b>${esc(p.nombre)}</b><div>${esc(p.rol)} · ${p.casas.length ? p.casas.length + ' ' + (p.casas.length === 1 ? 'casa' : 'casas') + ': ' + p.casas.map(x => esc(nombreProp(x))).join(', ') : 'sin casas'}</div></div></label>`).join('')}</div>
+      <div class="err" id="ap-err"></div>
+      <button class="btn block" type="button" id="ap-g" style="margin-top:12px">Guardar</button>
+    </div>`)) return;
+  $('#ap-g').onclick = async () => {
+    const ahora = new Set($$('.a-sel-lista input:checked').map(x => x.value));
+    $('#ap-g').disabled = true;
+    for (const p of pers) {
+      if (antes.has(p.clave) === ahora.has(p.clave)) continue;
+      const lista = ahora.has(p.clave) ? [...p.casas, pid] : p.casas.filter(x => x !== pid);
+      if (!await aGuardar(p, lista)) { $('#ap-g').disabled = false; return; }
+    }
+    cerrarModal();
+  };
+}
+
+async function aPublicar(){
+  const pub = !!O.dia?.asig_publicada_en, sa = aSinAsignar();
+  let msg = pub ? `¿Volver a enviar la asignación del ${oTitulo().replace('Reporte de Limpieza ', '')}?\n\nCada persona recibe de nuevo sus casas y el grupo de Telegram recibe el resumen completo.`
+                : `¿Publicar la asignación del ${oTitulo().replace('Reporte de Limpieza ', '')}?\n\nCada persona recibe un aviso con SUS casas (campana, celular y Telegram) y el grupo Limpieza HV recibe el resumen.\nDespués, cada cambio se avisa solo a la persona afectada.`;
+  if (sa.length) msg += `\n\n⚠️ Quedan ${sa.length} propiedad(es) con trabajo sin asignar: ${sa.slice(0, 6).map(p => p.nombre).join(', ')}${sa.length > 6 ? '…' : ''}`;
+  if (!confirm(msg)) return;
+  const b = $('#a-publicar'); if (b) b.disabled = true;
+  const { data, error } = await sb.rpc('asignacion_publicar', { p_fecha:O.fecha });
+  if (b) b.disabled = false;
+  if (error) return aviso(errMsg(error), true);
+  aviso(`Asignación ${pub ? 'enviada de nuevo' : 'publicada'}: aviso a ${data} persona(s) y al grupo`);
+  cargarOcupacion(true);
+}
+
+// Personal sin usuario (planilla): se agrega una vez y queda en la lista para otros días
+function aFormExterno(){
+  if (!abrirModal(`<div class="m-head"><div><h3>Persona sin usuario</h3>
+      <div style="color:var(--muted);font-size:13px">Personal de planilla sin acceso al sistema: aparece en la asignación y en el resumen del grupo, pero no recibe avisos.</div></div>
+      <button class="x" data-x aria-label="Cerrar">✕</button></div>
+    <form class="m-body" id="ax">
+      <label class="f" for="ax-n">Nombre</label>
+      <input class="inp" id="ax-n" maxlength="60" placeholder="Ej.: Joel" required>
+      <div class="err" id="ax-err"></div>
+      <button class="btn block" type="submit" style="margin-top:12px">Agregar y asignarle casas</button>
+    </form>`, true)) return;
+  $('#ax-n').focus();
+  $('#ax').onsubmit = async e => {
+    e.preventDefault();
+    const { data, error } = await sb.rpc('personal_externo_guardar', { p_id:null, p_nombre:$('#ax-n').value, p_activo:true });
+    if (error) return $('#ax-err').textContent = errMsg(error);
+    const { data:ex } = await sb.from('personal_externo').select('*').order('nombre');
+    O.ext = ex || O.ext;
+    cerrarModal();
+    const per = aPersonaDe('e:' + data);
+    if (per) aFormPersona(per);
+  };
+}
+// Quitar de la lista a personas sin usuario que ya no trabajan (no borra días anteriores)
+function aListaExternos(){
+  const act = O.ext.filter(x => x.activo);
+  if (!abrirModal(`<div class="m-head"><div><h3>Personas sin usuario</h3><div style="color:var(--muted);font-size:13px">Quitar de la lista no borra las asignaciones de días anteriores.</div></div>
+      <button class="x" data-x aria-label="Cerrar">✕</button></div>
+    <div class="m-body"><div class="a-sel-lista">${act.map(x => `<div class="a-sel-it" style="cursor:default"><div class="a-txt"><b>${esc(x.nombre)}</b></div>
+      <button type="button" class="btn sec sm" data-axq="${x.id}">Quitar de la lista</button></div>`).join('') || '<div class="loading">No hay personas sin usuario</div>'}</div></div>`, true)) return;
+  $('#modal-box').querySelectorAll('[data-axq]').forEach(b => b.onclick = async () => {
+    const x = O.ext.find(e => e.id === +b.dataset.axq);
+    if (!confirm(`¿Quitar a ${x.nombre} de la lista?`)) return;
+    const { error } = await sb.rpc('personal_externo_guardar', { p_id:x.id, p_nombre:null, p_activo:false });
+    if (error) return aviso(errMsg(error), true);
+    x.activo = false; cerrarModal(); aviso(`${x.nombre} ya no aparece en la lista`); pintarOcupacion();
+  });
+}
+
+$('#a-modos').addEventListener('click', e => {
+  const b = e.target.closest('[data-amodo]'); if (!b) return;
+  O.modo = b.dataset.amodo; aPintar();
+});
+$('#a-persona').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'a-publicar') return aPublicar();
+  if (b.id === 'a-ext') return aFormExterno();
+  if (b.id === 'a-ext-lista') return aListaExternos();
+  if (b.dataset.anuevo) { const per = aPersonaDe(b.dataset.anuevo); return per && aFormPersona(per); }
+  const card = b.closest('[data-per]'); if (!card) return;
+  const per = aPersonaDe(card.dataset.per); if (!per) return;
+  if (b.hasAttribute('data-aadd')) return aFormPersona(per);
+  const pid = +b.dataset.pid;
+  if (b.dataset.amv) {
+    const l = [...per.casas], i = l.indexOf(pid), j = i + +b.dataset.amv;
+    if (i < 0 || j < 0 || j >= l.length) return;
+    [l[i], l[j]] = [l[j], l[i]];
+    return aGuardar(per, l);
+  }
+  if (b.hasAttribute('data-aqu')) {
+    if (!confirm(`¿Quitarle ${nombreProp(pid)} a ${per.nombre}?`)) return;
+    return aGuardar(per, per.casas.filter(x => x !== pid));
+  }
+});
+// Botones de limpieza dentro de "Mi asignación" (mismas reglas que en el reporte)
+$('#a-mia').addEventListener('click', e => {
+  const card = e.target.closest('.a-casa[data-pid]'), b = e.target.closest('button');
+  if (card && b) oClickLimpieza(+card.dataset.pid, b);
+});
+function oClickLimpieza(pid, b){
+  if (b.dataset.limp) {
+    const k = b.dataset.limp, f = oFila(pid);
+    // Pendiente y Bloqueada piden la razón (opcional); tocar el estado que ya tiene abre la nota
+    if (k === f.limpieza || k === 'pendiente' || k === 'bloqueada') { oFormLimpieza(pid, k); return true; }
+    oMarcarLimpieza(pid, k, null); return true;
+  }
+  if (b.hasAttribute('data-lnota')) { oFormLimpieza(pid); return true; }
+  return false;
 }
 
 /* ---------- Guardar (Operaciones) ---------- */
@@ -3524,6 +3890,7 @@ async function oMarcarLimpieza(pid, estado, nota, autoriza){
   O.filas.set(pid, { ...oFila(pid), fecha:O.fecha, propiedad_id:pid, limpieza:estado, limpieza_nota:nota || null, limpieza_autoriza:autoriza,
     limpieza_por:estado ? S.user.id : null, limpieza_en:estado ? new Date(ahora()).toISOString() : null });
   oRepintarFila(pid);
+  aPintarMia();
   aviso(estado ? `${nombreProp(pid)}: ${O_LIMP[estado]}` : `${nombreProp(pid)}: marca quitada`);
   return true;
 }
@@ -3626,7 +3993,7 @@ async function oHistorial(){
   const { data, error } = await sb.from('ocupacion_historial').select('*').eq('fecha', O.fecha).order('creado_en', { ascending:false }).limit(300);
   if (!$('#oh')) return;
   if (error) return $('#oh').innerHTML = `<div class="err">${esc(errMsg(error))}</div>`;
-  const ic = { tablero:'🗂️', limpieza:'🧹', copia:'⧉', creado:'🆕', archivo:'🔒', aviso:'📣', alerta:'⚠️', terminado:'📋', auto:'🔁' };
+  const ic = { tablero:'🗂️', limpieza:'🧹', copia:'⧉', creado:'🆕', archivo:'🔒', aviso:'📣', alerta:'⚠️', terminado:'📋', auto:'🔁', asignacion:'👥' };
   $('#oh').innerHTML = (data || []).length ? `<ul class="timeline">${data.map(h => `<li>
       <div class="when">${fecha(h.creado_en)} · ${esc(quienRol(h.usuario_id))}</div>
       ${h.propiedad_nombre ? `<div class="what">${esc(h.propiedad_nombre)}</div>` : ''}
@@ -3639,22 +4006,30 @@ function oExcel(){
   const c = oCuenta();
   const filas = [[oTitulo().toUpperCase()], [oFechaTxt(O.fecha)],
     [`Creado por: ${O.dia?.creado_por ? quienRol(O.dia.creado_por) + ' · ' + fecha(O.dia.creado_en) : '—'}${O.dia?.archivado_en ? '   ·   Archivado: ' + fecha(O.dia.archivado_en) : ''}`], [],
-    ['PROPIEDAD', 'GRUPO', 'AMANECE', 'QUEDA', 'Noches', 'Pax', 'TAREA', 'Nota recepción', 'LIMPIEZA', 'Marcada por', 'Hora', 'Nota limpieza', 'Bloqueo autorizado por']];
+    ['PROPIEDAD', 'GRUPO', 'AMANECE', 'QUEDA', 'Noches', 'Pax', 'TAREA', 'Nota recepción', 'ASIGNADA A', 'LIMPIEZA', 'Marcada por', 'Hora', 'Nota limpieza', 'Bloqueo autorizado por']];
   oProps().forEach(p => {
     const f = oFila(p.id);
     filas.push([p.nombre, p.grupo || '', f.estado ? O_AMANECE[f.estado].toUpperCase() : '—', f.entrada ? O_QUEDA[f.entrada].toUpperCase() : '—',
-      f.noches ?? '', f.pax ?? '', oTarea(f).txt, f.nota || '',
+      f.noches ?? '', f.pax ?? '', oTarea(f).txt, f.nota || '', aDe(p.id).map(aNomCompleto).join(', '),
       f.limpieza ? O_LIMP[f.limpieza].toUpperCase() : 'SIN MARCAR', f.limpieza ? quienRol(f.limpieza_por) : '',
       f.limpieza_en ? oHora(f.limpieza_en) : '', f.limpieza_nota || '',
       f.limpieza === 'bloqueada' && f.limpieza_autoriza ? quienRol(f.limpieza_autoriza) : '']);
   });
+  // Hoja aparte con la asignación por persona (igual al mensaje del grupo)
+  const porPersona = aPersonas().filter(p => p.casas.length).map(p => [p.nombre, p.rol,
+    p.casas.map(pid => nombreProp(pid) + (oFila(pid).entrada === 'ENTRA' ? ' (INGRESA)' : '')).join(', ')]);
   filas.push([], ['RESUMEN'], ['OCUPADAS', c.ocupada], ['ENTRADAS', c.entra], ['SALIDAS', c.sale], ['LIBRES', c.libre],
     ['BLOQUEADAS', c.bloq], ['PAX', c.pax], [], ['LIMPIEZA'], ['LISTAS', c.lista], ['SUCIAS', c.sucia],
     ['PENDIENTES', c.pendiente], ['BLOQUEADAS', c.bloqueada], ['SIN MARCAR', c.sin]);
   const ws = XLSX.utils.aoa_to_sheet(filas);
-  ws['!cols'] = [{ wch:18 }, { wch:14 }, { wch:11 }, { wch:16 }, { wch:7 }, { wch:5 }, { wch:44 }, { wch:28 }, { wch:12 }, { wch:26 }, { wch:9 }, { wch:28 }, { wch:26 }];
+  ws['!cols'] = [{ wch:18 }, { wch:14 }, { wch:11 }, { wch:16 }, { wch:7 }, { wch:5 }, { wch:44 }, { wch:28 }, { wch:26 }, { wch:12 }, { wch:26 }, { wch:9 }, { wch:28 }, { wch:26 }];
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Reporte de Limpieza');
+  if (porPersona.length) {
+    const wa = XLSX.utils.aoa_to_sheet([['ASIGNACIÓN DE PERSONAL · ' + oFechaCorta(O.fecha)], [], ['PERSONA', 'ROL', 'PROPIEDADES (en orden)'], ...porPersona]);
+    wa['!cols'] = [{ wch:26 }, { wch:28 }, { wch:80 }];
+    XLSX.utils.book_append_sheet(wb, wa, 'Asignación');
+  }
   XLSX.writeFile(wb, `Reporte_Limpieza_${oFechaCorta(O.fecha).replaceAll('/', '-')}.xlsx`);
 }
 
@@ -3707,13 +4082,8 @@ $('#o-lista').addEventListener('click', e => {
   const row = e.target.closest('.o-row[data-pid]'); if (!row) return;
   const pid = +row.dataset.pid, b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.limp) {
-    const k = b.dataset.limp, f = oFila(pid);
-    // Pendiente y Bloqueada piden la razón (opcional); tocar el estado que ya tiene abre la nota
-    if (k === f.limpieza || k === 'pendiente' || k === 'bloqueada') return oFormLimpieza(pid, k);
-    return oMarcarLimpieza(pid, k, null);
-  }
-  if (b.hasAttribute('data-lnota')) return oFormLimpieza(pid);
+  if (oClickLimpieza(pid, b)) return;
+  if (b.hasAttribute('data-oasig')) return aFormProp(pid);
   if (b.hasAttribute('data-onota')) return oFormNota(pid);
   if (b.hasAttribute('data-oren')) return formPropiedad(S.propiedades.find(p => p.id === pid), () => { if (S.vista === 'ocupacion') pintarOcupacion(); });
 });
