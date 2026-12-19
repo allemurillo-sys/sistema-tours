@@ -3361,7 +3361,9 @@ function aPersonas(){
   const m = new Map();
   Object.values(S.perfiles).filter(p => p.activo !== false && A_ROLES.includes(p.rol))
     .forEach(p => m.set('u:' + p.id, { clave:'u:' + p.id, usuario_id:p.id, externo_id:null, nombre:p.nombre, rol:ROL[p.rol] || p.rol, ext:false, casas:[] }));
-  O.ext.filter(x => x.activo).forEach(x => m.set('e:' + x.id, { clave:'e:' + x.id, usuario_id:null, externo_id:x.id, nombre:x.nombre, rol:'Sin usuario · no recibe avisos', ext:true, casas:[] }));
+  // Personal sin usuario: los de la lista (planilla) y los agregados solo para este día
+  O.ext.filter(x => x.activo && (!x.fecha || x.fecha === O.fecha)).forEach(x => m.set('e:' + x.id, { clave:'e:' + x.id, usuario_id:null, externo_id:x.id, nombre:x.nombre,
+    rol:x.fecha ? 'Solo por este día · no recibe avisos' : 'Sin usuario · no recibe avisos', ext:true, casas:[] }));
   [...O.asig].sort((a, b) => a.orden - b.orden).forEach(r => {
     const k = aClave(r);
     if (!m.has(k)) m.set(k, { clave:k, usuario_id:r.usuario_id, externo_id:r.externo_id, nombre:aNomCompleto(r), rol:r.usuario_id ? (ROL[S.perfiles[r.usuario_id]?.rol] || '') : 'Sin usuario', ext:!r.usuario_id, casas:[] });
@@ -3668,7 +3670,7 @@ function aPintarPersona(){
   if (!con.length && O.asig.length === 0 && puede) h += `<div class="loading" style="padding:14px">Elija abajo a una persona para empezar a asignar.</div>`;
   if (puede && sin.length) h += `<div class="a-otros"><div class="sec-t">Sin casas ${O.fecha === oHoy() ? 'hoy' : 'este día'} · toque para asignar</div>
     <div class="a-chips">${sin.map(p => `<button type="button" class="a-btn" data-anuevo="${esc(p.clave)}">${esc(p.nombre)}${p.ext ? ' · sin usuario' : ''}</button>`).join('')}</div>
-    ${O.ext.some(x => x.activo) ? `<div style="margin-top:8px"><button type="button" class="btn sec sm" id="a-ext-lista">Personas sin usuario…</button></div>` : ''}</div>`;
+    ${O.ext.some(x => x.activo && !x.fecha) ? `<div style="margin-top:8px"><button type="button" class="btn sec sm" id="a-ext-lista">Personas sin usuario…</button></div>` : ''}</div>`;
   box.innerHTML = h;
 }
 
@@ -3722,17 +3724,43 @@ function aFormPersona(per){
 // Desde una fila del reporte: elegir quién va a esa propiedad
 function aFormProp(pid){
   if (!aPuedeArmar()) return;
-  const pers = aPersonas(), antes = new Set(aDe(pid).map(aClave));
+  let pers = aPersonas();
+  const antes = new Set(aDe(pid).map(aClave)), marcadas = new Set(antes);
+  const fila = p => `<label class="a-sel-it"><input type="checkbox" value="${esc(p.clave)}" ${marcadas.has(p.clave) ? 'checked' : ''}>
+        <div class="a-txt"><b>${esc(p.nombre)}</b><div>${esc(p.rol)} · ${p.casas.length ? p.casas.length + ' ' + (p.casas.length === 1 ? 'casa' : 'casas') + ': ' + p.casas.map(x => esc(nombreProp(x))).join(', ') : 'sin casas'}</div></div></label>`;
   if (!abrirModal(`<div class="m-head"><div><h3>${esc(nombreProp(pid))}</h3>
       <div style="color:var(--muted);font-size:13px">¿Quién va a esta propiedad? · ${esc(oFechaTxt(O.fecha, true))}</div></div><button class="x" data-x aria-label="Cerrar">✕</button></div>
     <div class="m-body">
-      <div class="a-sel-lista">${pers.map(p => `<label class="a-sel-it"><input type="checkbox" value="${esc(p.clave)}" ${antes.has(p.clave) ? 'checked' : ''}>
-        <div class="a-txt"><b>${esc(p.nombre)}</b><div>${esc(p.rol)} · ${p.casas.length ? p.casas.length + ' ' + (p.casas.length === 1 ? 'casa' : 'casas') + ': ' + p.casas.map(x => esc(nombreProp(x))).join(', ') : 'sin casas'}</div></div></label>`).join('')}</div>
+      <div class="a-sel-lista" id="ap-l">${pers.map(fila).join('')}</div>
+      <label class="f" for="ap-n">Otra persona (solo por este día)</label>
+      <div style="display:flex;gap:8px">
+        <input class="inp" id="ap-n" maxlength="60" placeholder="Nombre de quien viene solo hoy" autocomplete="off">
+        <button class="btn sec" type="button" id="ap-a" style="flex:none">Agregar</button>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px">No queda en la lista de personal: solo en la asignación y la bitácora de este día.</div>
       <div class="err" id="ap-err"></div>
       <button class="btn block" type="button" id="ap-g" style="margin-top:12px">Guardar</button>
     </div>`)) return;
+  // Persona contratada solo por este día: se crea, aparece marcada y se guarda con el botón Guardar
+  const agregar = async () => {
+    const n = $('#ap-n').value.trim();
+    if (n.length < 2) { $('#ap-n').focus(); return $('#ap-err').textContent = 'Escriba el nombre de la persona'; }
+    $$('#ap-l input').forEach(x => x.checked ? marcadas.add(x.value) : marcadas.delete(x.value));
+    $('#ap-a').disabled = true;
+    const { data, error } = await sb.rpc('personal_externo_guardar', { p_id:null, p_nombre:n, p_activo:true, p_fecha:O.fecha });
+    $('#ap-a').disabled = false;
+    if (error) return $('#ap-err').textContent = errMsg(error);
+    const { data:ex } = await sb.from('personal_externo').select('*').order('nombre');
+    O.ext = ex || O.ext;
+    marcadas.add('e:' + data);
+    pers = aPersonas();
+    $('#ap-l').innerHTML = pers.map(fila).join('');
+    $('#ap-n').value = ''; $('#ap-err').textContent = '';
+  };
+  $('#ap-a').onclick = agregar;
+  $('#ap-n').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); agregar(); } };
   $('#ap-g').onclick = async () => {
-    const ahora = new Set($$('.a-sel-lista input:checked').map(x => x.value));
+    const ahora = new Set($$('#ap-l input:checked').map(x => x.value));
     $('#ap-g').disabled = true;
     for (const p of pers) {
       if (antes.has(p.clave) === ahora.has(p.clave)) continue;
@@ -3760,18 +3788,24 @@ async function aPublicar(){
 // Personal sin usuario (planilla): se agrega una vez y queda en la lista para otros días
 function aFormExterno(){
   if (!abrirModal(`<div class="m-head"><div><h3>Persona sin usuario</h3>
-      <div style="color:var(--muted);font-size:13px">Personal de planilla sin acceso al sistema: aparece en la asignación y en el resumen del grupo, pero no recibe avisos.</div></div>
+      <div style="color:var(--muted);font-size:13px">Aparece en la asignación y en el resumen del grupo, pero no recibe avisos.</div></div>
       <button class="x" data-x aria-label="Cerrar">✕</button></div>
     <form class="m-body" id="ax">
       <label class="f" for="ax-n">Nombre</label>
       <input class="inp" id="ax-n" maxlength="60" placeholder="Ej.: Joel" required>
+      <div class="seg" style="grid-template-columns:1fr 1fr;margin-top:12px">
+        <input type="radio" name="ax-t" id="ax-dia" value="dia" checked><label for="ax-dia">Solo por este día</label>
+        <input type="radio" name="ax-t" id="ax-lista" value="lista"><label for="ax-lista">Guardar en la lista (planilla)</label>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-top:6px">«Solo por este día»: queda solo en la asignación y la bitácora de este día. «Guardar en la lista»: aparece todos los días para asignarle casas.</div>
       <div class="err" id="ax-err"></div>
       <button class="btn block" type="submit" style="margin-top:12px">Agregar y asignarle casas</button>
     </form>`, true)) return;
   $('#ax-n').focus();
   $('#ax').onsubmit = async e => {
     e.preventDefault();
-    const { data, error } = await sb.rpc('personal_externo_guardar', { p_id:null, p_nombre:$('#ax-n').value, p_activo:true });
+    const soloDia = $('input[name="ax-t"]:checked')?.value !== 'lista';
+    const { data, error } = await sb.rpc('personal_externo_guardar', { p_id:null, p_nombre:$('#ax-n').value, p_activo:true, p_fecha:soloDia ? O.fecha : null });
     if (error) return $('#ax-err').textContent = errMsg(error);
     const { data:ex } = await sb.from('personal_externo').select('*').order('nombre');
     O.ext = ex || O.ext;
@@ -3782,7 +3816,7 @@ function aFormExterno(){
 }
 // Quitar de la lista a personas sin usuario que ya no trabajan (no borra días anteriores)
 function aListaExternos(){
-  const act = O.ext.filter(x => x.activo);
+  const act = O.ext.filter(x => x.activo && !x.fecha);
   if (!abrirModal(`<div class="m-head"><div><h3>Personas sin usuario</h3><div style="color:var(--muted);font-size:13px">Quitar de la lista no borra las asignaciones de días anteriores.</div></div>
       <button class="x" data-x aria-label="Cerrar">✕</button></div>
     <div class="m-body"><div class="a-sel-lista">${act.map(x => `<div class="a-sel-it" style="cursor:default"><div class="a-txt"><b>${esc(x.nombre)}</b></div>
@@ -3790,7 +3824,7 @@ function aListaExternos(){
   $('#modal-box').querySelectorAll('[data-axq]').forEach(b => b.onclick = async () => {
     const x = O.ext.find(e => e.id === +b.dataset.axq);
     if (!confirm(`¿Quitar a ${x.nombre} de la lista?`)) return;
-    const { error } = await sb.rpc('personal_externo_guardar', { p_id:x.id, p_nombre:null, p_activo:false });
+    const { error } = await sb.rpc('personal_externo_guardar', { p_id:x.id, p_nombre:null, p_activo:false, p_fecha:null });
     if (error) return aviso(errMsg(error), true);
     x.activo = false; cerrarModal(); aviso(`${x.nombre} ya no aparece en la lista`); pintarOcupacion();
   });
