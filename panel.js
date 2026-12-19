@@ -1258,7 +1258,7 @@ function htmlCancelarServicio(a, cot) {
       <div id="csCargo" class="cs-campos" hidden>
         <label>Monto a cargo ($) <input id="csMonto" type="number" min="0" step="0.01"></label>
         <label>Responsable <select id="csResp">${perfiles.map((p) => `<option value="${p.id}" ${p.id === porDefecto ? "selected" : ""}>${escapar(p.nombre)}</option>`).join("")}</select></label>
-        <p class="nota ancho">Queda en Cierres (solo administradores) y se rebaja de sus comisiones.</p>
+        <p class="nota ancho">Queda en Entregas › Cargos al responsable (solo administradores) y se rebaja de sus comisiones.</p>
       </div>
       <div class="acciones-fila">
         <button type="button" class="btn peligro" data-accion="cancelar-servicio-ya">Cancelar servicio</button>
@@ -2243,7 +2243,7 @@ $("detalleContenido").addEventListener("click", async (e) => {
         app.cancelandoServ = null;
         await recargarDetalle(false);
         cargarTablero();
-        avisar(`Servicio cancelado.${cargo ? " El cargo quedó en Cierres." : ""} Envía el aviso de cancelación al proveedor desde Solicitudes.`);
+        avisar(`Servicio cancelado.${cargo ? " El cargo quedó en Entregas." : ""} Envía el aviso de cancelación al proveedor desde Solicitudes.`);
       });
       break;
     }

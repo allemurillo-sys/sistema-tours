@@ -1,7 +1,11 @@
 // =====================================================
-// STAFF › CIERRES DE VENTAS (solo administradores)
-//  · Cada cierre registra la "entrega de facturas" de un vendedor:
-//    orden de compra, servicio, cliente, tipo de pago, moneda, rack y neto.
+// STAFF › ENTREGAS DE VENTAS (solo administradores)  · antes «Cierres»
+//  · Cada entrega registra lo que un usuario entrega de sus ventas (documentos y
+//    dinero o comprobantes), una o varias veces por turno: orden de compra,
+//    servicio, cliente, tipo de pago, moneda, rack y neto.
+//  · «Traer ventas pendientes» carga los cobros del sistema que el usuario aún no
+//    ha entregado; cada cobro se entrega una sola vez (tabla cie_pagos).
+//  · Las cajas (apertura y cierre del turno) son otro proceso: Staff › Cajas (caja.js).
 //  · Consecutivo CI-26-00001 (lo asigna la base de datos y nunca se repite).
 //  · Dólares y colones van por separado: nunca se suman ni se convierten.
 //  · Lo que queda: Cash = rack − neto · Cash facturado = rack − IVA − neto ·
@@ -22,8 +26,8 @@ const cie = {
   usuarios: [],         // usuarios de Operaciones y Administración
   admins: [],
   bitacora: [],          // del cierre abierto
-  vista: "documentos",   // documentos | reporte | cargos | cajas
-  cajas: [],             // historial de cajas por turno (caja.js)
+  vista: "documentos",   // documentos | reporte | cargos
+  pendientes: [],        // cobros del sistema sin entregar: { id, registrado_por }
   actual: null,          // id del cierre abierto
   mes: "",               // "2026-11"
   vendedor: "",
@@ -40,7 +44,7 @@ const cieHoy = () => { const d = new Date(); return `${d.getFullYear()}-${String
 const cieR2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const cieCierre = (id) => cie.cierres.find((c) => c.id === Number(id));
 const cieLineasDe = (id) => cie.lineas.filter((l) => l.cierre_id === Number(id)).sort((a, b) => a.posicion - b.posicion || a.id - b.id);
-const cieNombreVend = (uid) => cie.usuarios.find((u) => u.id === uid)?.nombre || "Sin vendedor";
+const cieNombreVend = (uid) => cie.usuarios.find((u) => u.id === uid)?.nombre || "Sin usuario";
 const cieNombreUsuario = (uid) => cie.usuarios.find((a) => a.id === uid)?.nombre || (uid === app.yo?.id ? app.yo?.nombre : "") || "—";
 const cieNombreMes = (ym) => { const [a, m] = ym.split("-").map(Number); return `${CIE_MESES[m - 1]} ${a}`; };
 
@@ -89,10 +93,10 @@ async function cieAbrir(recargar = false) {
   if (recargar && cie.cargado && $("staffContenido").contains(document.activeElement) && document.activeElement.matches("input, select, textarea")) return;
   if (!cie.mes) cie.mes = cieHoyMes();
   if (recargar || !cie.cargado) {
-    if (!cie.cargado) $("staffContenido").innerHTML = `<p class="nota">Cargando cierres…</p>`;
+    if (!cie.cargado) $("staffContenido").innerHTML = `<p class="nota">Cargando entregas…</p>`;
     try { await cieCargar(); } catch (error) {
       $("staffContenido").innerHTML = "";
-      return fallo(error, "No se pudieron cargar los cierres.");
+      return fallo(error, "No se pudieron cargar las entregas.");
     }
   }
   ciePintar();
@@ -100,13 +104,12 @@ async function cieAbrir(recargar = false) {
 
 async function cieCargar() {
   if (!stf.cargado) await stfCargar();
-  const [c, l, a, k] = await Promise.all([
+  const [c, l, a] = await Promise.all([
     db.from("cie_cierres").select("*").order("id", { ascending: false }),
     plaTodo(() => db.from("cie_lineas").select("*").order("cierre_id").order("posicion").order("id")),
-    db.from("perfiles").select("id, nombre, rol, activo").in("rol", ["operaciones", "administrador"]).order("nombre"),
-    typeof cjhCargar === "function" ? cjhCargar().catch(() => []) : []
+    db.from("perfiles").select("id, nombre, rol, activo").in("rol", ["operaciones", "administrador"]).order("nombre")
   ]);
-  cie.cajas = k || [];
+  await cieCargarPendientes().catch(() => (cie.pendientes = []));
   const error = c.error || a.error;
   if (error) throw error;
   if (cieEsAdmin()) {
@@ -123,6 +126,16 @@ async function cieCargar() {
   }
   cie.cargado = true;
 }
+// Cobros del sistema (no anulados) que todavía no están en ninguna entrega
+async function cieCargarPendientes() {
+  const [p, e] = await Promise.all([
+    plaTodo(() => db.from("pagos").select("id, registrado_por, pago_aplicaciones(id)").is("anulado_en", null).order("id")),
+    plaTodo(() => db.from("cie_pagos").select("pago_id").order("pago_id"))
+  ]);
+  const ya = new Set(e.map((x) => x.pago_id));
+  cie.pendientes = p.filter((x) => !ya.has(x.id) && x.pago_aplicaciones?.length);
+}
+const ciePendientesDe = (uid) => (uid ? cie.pendientes.filter((p) => p.registrado_por === uid).length : 0);
 async function cieCargarBitacora(id) {
   const { data, error } = await db.from("cie_bitacora").select("*").eq("cierre_id", id).order("en", { ascending: false }).order("id", { ascending: false });
   if (error) throw error;
@@ -135,14 +148,13 @@ async function cieCargarBitacora(id) {
 function ciePintar() {
   const c = cieCierre(cie.actual);
   if (c) return stfRedibujar(htmlCieDoc(c), `cierre-${c.id}`);
-  stfRedibujar(cie.vista === "reporte" ? htmlCieReporte() : cie.vista === "cargos" ? htmlCieCargos()
-    : cie.vista === "cajas" ? htmlCieSubnav() + htmlCjhLista(cie.cajas) : htmlCieLista(), `cierres-${cie.vista}`);
+  stfRedibujar(cie.vista === "reporte" ? htmlCieReporte() : cie.vista === "cargos" ? htmlCieCargos() : htmlCieLista(), `cierres-${cie.vista}`);
 }
 
 function htmlCieSubnav() {
   const op = (v, t) => `<button type="button" class="stf-pill ${cie.vista === v ? "on oscuro" : ""}" data-cie-accion="vista" data-vista="${v}" aria-pressed="${cie.vista === v}">${t}</button>`;
   const pend = cie.cargos.filter((g) => g.estado === "pendiente").length;
-  return `<div class="stf-pills cie-subnav no-imprimir">${op("documentos", "Cierres")}${op("reporte", "Reportes")}${typeof htmlCjhLista === "function" ? op("cajas", `Cajas${cie.cajas.some((k) => k.estado === "abierta") ? ` (${cie.cajas.filter((k) => k.estado === "abierta").length} abiertas)` : ""}`) : ""}${cieEsAdmin() ? op("cargos", `Cargos al responsable${pend ? ` (${pend})` : ""}`) : ""}</div>`;
+  return `<div class="stf-pills cie-subnav no-imprimir">${op("documentos", "Entregas")}${op("reporte", "Reportes")}${cieEsAdmin() ? op("cargos", `Cargos al responsable${pend ? ` (${pend})` : ""}`) : ""}</div>`;
 }
 
 // ---------- Cargos al responsable (cancelaciones que cobra el proveedor) · solo administradores ----------
@@ -199,8 +211,8 @@ function cieOpcionesVendedor(sel, soloActivos = false) {
 }
 function cieChipEstado(c) {
   return c.estado === "cerrado"
-    ? `<span class="stf-chip ok">✔ Recibido</span>`
-    : c.veces_cerrado > 0 ? `<span class="stf-chip alerta">Reabierto</span>` : `<span class="stf-chip aviso">En registro</span>`;
+    ? `<span class="stf-chip ok">✔ Recibida</span>`
+    : c.veces_cerrado > 0 ? `<span class="stf-chip alerta">Reabierta</span>` : `<span class="stf-chip aviso">En registro</span>`;
 }
 
 // ---------- Lista de cierres ----------
@@ -235,17 +247,26 @@ function htmlCieLista() {
     ${htmlCieSubnav()}
     <div class="pla-nav no-imprimir cie-filtros">
       <label>Mes <input type="month" id="cieMes" value="${cie.mes}" ${cie.buscar.trim() ? "disabled" : ""}></label>
-      <label>Vendedor <select id="cieVendedor"><option value="">Todos</option>${cieOpcionesVendedor(cie.vendedor)}</select></label>
+      <label>Usuario <select id="cieVendedor"><option value="">Todos</option>${cieOpcionesVendedor(cie.vendedor)}</select></label>
       <label class="cie-buscar">Buscar <input type="search" id="cieBuscar" value="${escapar(cie.buscar)}" placeholder="CI-26-00012, documento, orden, cliente…"></label>
-      <span class="com-botones"><button type="button" class="btn primario" data-cie-accion="nuevo">+ Nuevo cierre</button></span>
+      <span class="com-botones"><button type="button" class="btn primario" data-cie-accion="nuevo">+ Nueva entrega</button></span>
     </div>
-    <p class="nota">${cie.buscar.trim() ? `Resultados en todos los meses (${lista.length}).` : `${cieNombreMes(cie.mes)}: ${lista.length} cierre(s).`} Los montos en colones se muestran debajo de los dólares.</p>
+    ${htmlCiePendientesAviso()}
+    <p class="nota">${cie.buscar.trim() ? `Resultados en todos los meses (${lista.length}).` : `${cieNombreMes(cie.mes)}: ${lista.length} entrega(s).`} Los montos en colones se muestran debajo de los dólares.</p>
     <div class="det-seccion sin-margen">
       <div class="tabla-scroll"><table class="tabla pla-tabla">
-        <thead><tr><th>Cierre</th><th>Fecha</th><th>Vendedor</th><th>Documento</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th><th>Estado</th></tr></thead>
-        <tbody>${filas || `<tr><td colspan="8" class="nota">${cie.buscar.trim() ? "No se encontraron cierres." : "Todavía no hay cierres este mes. Use «+ Nuevo cierre» para registrar una entrega de facturas."}</td></tr>`}</tbody>
+        <thead><tr><th>Entrega</th><th>Fecha</th><th>Usuario</th><th>Documento</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th><th>Estado</th></tr></thead>
+        <tbody>${filas || `<tr><td colspan="8" class="nota">${cie.buscar.trim() ? "No se encontraron entregas." : "Todavía no hay entregas este mes. Use «+ Nueva entrega» para registrar lo que entrega un usuario."}</td></tr>`}</tbody>
       </table></div>
     </div>`;
+}
+
+function htmlCiePendientesAviso() {
+  const por = new Map();
+  for (const p of cie.pendientes) por.set(p.registrado_por, (por.get(p.registrado_por) || 0) + 1);
+  if (!por.size) return "";
+  const txt = [...por].map(([uid, n]) => `${escapar(cieNombreVend(uid))} (${n})`).join(", ");
+  return `<p class="cie-pend">Cobros del sistema sin entregar: ${txt}.</p>`;
 }
 
 // ---------- Documento ----------
@@ -259,7 +280,7 @@ function htmlCieDoc(c) {
   const filas = ls.map((l) => {
     const k = cieCalc(l, c);
     return `<tr data-cie-fila="${l.id}">
-      <td>${inp(l, "orden", "text", "Orden de compra")}</td>
+      <td>${inp(l, "orden", "text", "Orden de compra")}${l.pago_ids?.length ? `<small class="cie-sis" title="Traído de los cobros del sistema">sistema</small>` : ""}</td>
       <td>${inp(l, "servicio", "text", "Detalle del servicio")}</td>
       <td>${inp(l, "cliente", "text", "Cliente")}</td>
       <td>${ed ? sel("tipo", l.tipo, Object.entries(CIE_TIPOS), "Tipo de pago") : `<span class="stf-chip ${CIE_CHIP[l.tipo]}">${CIE_TIPOS[l.tipo]}</span>`}</td>
@@ -272,12 +293,13 @@ function htmlCieDoc(c) {
       ${ed ? `<td class="pla-acc"><button type="button" class="btn-icono" data-cie-accion="borrar-linea" data-id="${l.id}" aria-label="Eliminar servicio">×</button></td>` : ""}
     </tr>`;
   }).join("");
-  const accion = (a) => ({ creado: "Creado", cerrado: "Recibido y cerrado", reabierto: "Reabierto", editado: "Edición", linea_agregada: "Servicio agregado", linea_editada: "Servicio editado", linea_eliminada: "Servicio eliminado" }[a] || a);
+  const accion = (a) => ({ creado: "Creada", cerrado: "Recibida y cerrada", reabierto: "Reabierta", editado: "Edición", linea_agregada: "Servicio agregado", linea_editada: "Servicio editado", linea_eliminada: "Servicio eliminado", ventas_traidas: "Ventas traídas del sistema" }[a] || a);
+  const pend = ciePendientesDe(c.vendedor_id);
   const bit = cie.bitacora.map((b) => `<li class="${b.accion === "reabierto" ? "cie-reabierto" : ""}"><span>${fechaHora(b.en)} · <strong>${escapar(cieNombreUsuario(b.usuario))}</strong> · ${accion(b.accion)}</span>${b.detalle && b.accion !== "creado" ? `<p>${b.accion === "reabierto" ? "Motivo: " : ""}${escapar(b.detalle)}</p>` : ""}</li>`).join("");
   return `
     <div class="pla-nav no-imprimir">
-      <button type="button" class="stf-pill" data-cie-accion="volver">← Cierres</button>
-      <h3 class="com-titulo">Cierre ${escapar(c.numero)}</h3> ${cieChipEstado(c)}
+      <button type="button" class="stf-pill" data-cie-accion="volver">← Entregas</button>
+      <h3 class="com-titulo">Entrega ${escapar(c.numero)}</h3> ${cieChipEstado(c)}
       <span class="com-botones">
         <button type="button" class="btn" data-cie-accion="imprimir-doc">Imprimir</button>
         ${ed ? `${c.veces_cerrado === 0 ? `<button type="button" class="btn" data-cie-accion="eliminar">Eliminar</button>` : ""}
@@ -285,22 +307,23 @@ function htmlCieDoc(c) {
         : `<button type="button" class="btn" data-cie-accion="reabrir">Reabrir para editar</button>`}
       </span>
     </div>
-    ${ed && c.veces_cerrado > 0 ? `<p class="cie-aviso">Este cierre fue reabierto. Los cambios quedan en la bitácora; al terminar use «Recibir y cerrar».</p>` : ""}
+    ${ed && c.veces_cerrado > 0 ? `<p class="cie-aviso">Esta entrega fue reabierta. Los cambios quedan en la bitácora; al terminar use «Recibir y cerrar».</p>` : ""}
     <div class="det-seccion sin-margen">
       <div class="com-form cie-cab">
-        <label>Fecha del cierre <input type="date" data-cie-cab="fecha" value="${c.fecha}" ${ed ? "" : "disabled"}></label>
-        <label>Vendedor que entrega <select data-cie-cab="vendedor_id" ${ed ? "" : "disabled"}><option value="">— Elija —</option>${cieOpcionesVendedor(c.vendedor_id, true)}</select></label>
-        <label>N.º documento de entrega de facturas <input data-cie-cab="documento" value="${escapar(c.documento || "")}" ${ed ? "" : "disabled"} placeholder="0487"></label>
+        <label>Fecha de la entrega <input type="date" data-cie-cab="fecha" value="${c.fecha}" ${ed ? "" : "disabled"}></label>
+        <label>Usuario que entrega <select data-cie-cab="vendedor_id" ${ed ? "" : "disabled"}><option value="">— Elija —</option>${cieOpcionesVendedor(c.vendedor_id, true)}</select></label>
+        <label>N.º de documento (opcional) <input data-cie-cab="documento" value="${escapar(c.documento || "")}" ${ed ? "" : "disabled"} placeholder="0487"></label>
         <div class="cie-recibido"><span>Recibido por</span><b>${c.recibido_por ? `${escapar(cieNombreUsuario(c.recibido_por))}` : "—"}</b>${c.recibido_en ? `<small>${fechaHora(c.recibido_en)}${c.estado === "abierto" ? " (antes de reabrir)" : ""}</small>` : ""}</div>
         <label class="ancho">Nota (opcional) <input data-cie-cab="nota" value="${escapar(c.nota || "")}" ${ed ? "" : "disabled"}></label>
       </div>
     </div>
     <div class="det-seccion sin-margen">
       <div class="stf-fila-tit"><h3>Servicios entregados (${ls.length})</h3>
-        ${ed ? `<button type="button" class="btn" data-cie-accion="agregar-linea">+ Agregar servicio</button>` : ""}</div>
+        ${ed ? `<span class="com-botones">${pend ? `<button type="button" class="btn primario" data-cie-accion="traer">Traer ventas pendientes (${pend})</button>` : ""}<button type="button" class="btn" data-cie-accion="agregar-linea">+ Agregar servicio</button></span>` : ""}</div>
+      ${ed && !pend && c.vendedor_id ? `<p class="nota">${escapar(cieNombreVend(c.vendedor_id))} no tiene cobros del sistema pendientes de entregar.</p>` : ""}
       <div class="tabla-scroll"><table class="tabla pla-tabla cie-lineas ${ed ? "editable" : ""}">
         <thead><tr><th>Orden de compra</th><th>Detalle del servicio</th><th>Cliente</th><th>Pago</th><th>Moneda</th><th class="num">Total rack</th><th class="num">Total neto</th><th class="num">IVA</th><th class="num">Retención</th><th class="num">Queda</th>${ed ? "<th></th>" : ""}</tr></thead>
-        <tbody>${filas || `<tr><td colspan="${ed ? 11 : 10}" class="nota">Agregue los servicios de la hoja de entrega de facturas.</td></tr>`}</tbody>
+        <tbody>${filas || `<tr><td colspan="${ed ? 11 : 10}" class="nota">Use «Traer ventas pendientes» o agregue los servicios a mano.</td></tr>`}</tbody>
       </table></div>
       <p class="nota">IVA ${c.iva_pct} % incluido en el rack (Cash facturado y Tarjeta) · retención del datáfono ${c.ret_pct} % del rack (Tarjeta). Cash: rack − neto.</p>
     </div>
@@ -339,14 +362,15 @@ function cieRefrescarCalculos(c) {
 
 // ---------- Acciones del documento ----------
 function cieFormNuevo() {
-  comModalCie("Cierres", "Nuevo cierre", `
+  comModalCie("Entregas", "Nueva entrega", `
     <div class="com-form">
-      <label>Fecha del cierre <input id="cnFecha" type="date" value="${cieHoy()}"></label>
-      <label>Vendedor que entrega <select id="cnPersona" autofocus><option value="">— Elija —</option>${cieOpcionesVendedor("", true)}</select></label>
-      <label class="ancho">N.º documento de entrega de facturas <input id="cnDoc" placeholder="0487"></label>
+      <label>Fecha de la entrega <input id="cnFecha" type="date" value="${cieHoy()}"></label>
+      <label>Usuario que entrega <select id="cnPersona" autofocus><option value="">— Elija —</option>${cieOpcionesVendedor("", true)}</select></label>
+      <label class="ancho">N.º de documento (opcional) <input id="cnDoc" placeholder="0487"></label>
+      <label class="ancho cie-check"><input type="checkbox" id="cnTraer" checked> Traer sus ventas pendientes del sistema <span id="cnPend" class="nota"></span></label>
     </div>
-    <p class="nota">Al crear el cierre se le asigna su número consecutivo (CI-…). Luego agregue los servicios de la hoja.</p>`,
-    `<button type="button" class="btn primario" data-cie-modal="crear">Crear cierre</button>`);
+    <p class="nota">Al crearla se le asigna su número consecutivo (CI-…).</p>`,
+    `<button type="button" class="btn primario" data-cie-modal="crear">Crear entrega</button>`);
 }
 function comModalCie(sub, titulo, cuerpo, botones) {
   stfAbrirModal(`
@@ -358,17 +382,25 @@ function comModalCie(sub, titulo, cuerpo, botones) {
 }
 async function cieCrear() {
   const fila = { fecha: $("cnFecha").value || cieHoy(), vendedor_id: $("cnPersona").value || null, documento: $("cnDoc").value.trim() || null };
-  if (!fila.vendedor_id) return avisar("Elija el vendedor que hace la entrega.", "error");
+  if (!fila.vendedor_id) return avisar("Elija el usuario que hace la entrega.", "error");
+  const traer = $("cnTraer")?.checked && ciePendientesDe(fila.vendedor_id) > 0;
   const { data, error } = await db.from("cie_cierres").insert(fila).select().single();
-  if (error) return fallo(error, "No se pudo crear el cierre.");
+  if (error) return fallo(error, "No se pudo crear la entrega.");
   stfCerrarModal();
   cie.cierres.unshift(data);
   cie.actual = data.id;
   await cieCargarBitacora(data.id).catch(() => (cie.bitacora = []));
   ciePintar();
   window.scrollTo(0, 0);
-  avisar(`Cierre ${data.numero} creado.`);
-  await cieAgregarLinea(data);
+  avisar(`Entrega ${data.numero} creada.`);
+  if (traer) await cieTraer(data); else await cieAgregarLinea(data);
+}
+async function cieTraer(c) {
+  const { data, error } = await db.rpc("ent_traer_pendientes", { p_id: c.id });
+  if (error) return fallo(error, "No se pudieron traer las ventas.");
+  await cieCargar();
+  ciePintar();
+  avisar(data ? `${data} servicio(s) traídos de los cobros del sistema.` : "No había ventas pendientes de entregar.");
 }
 async function cieAgregarLinea(c) {
   const ls = cieLineasDe(c.id);
@@ -413,6 +445,7 @@ async function cieGuardarCab(el) {
   const { error } = await db.from("cie_cierres").update({ [campo]: valor }).eq("id", c.id);
   if (error) { c[campo] = antes; ciePintar(); return fallo(error, "No se pudo guardar."); }
   if (c.veces_cerrado > 0) { await cieCargarBitacora(c.id).catch(() => {}); cieRefrescarBitacora(c); }
+  if (campo === "vendedor_id") ciePintar();
 }
 function cieRefrescarBitacora(c) {
   const lista = document.querySelector(".cie-bitacora");
@@ -430,22 +463,24 @@ async function cieBorrarLinea(id) {
   cie.lineas = cie.lineas.filter((x) => x.id !== l.id);
   const c = cieCierre(l.cierre_id);
   if (c.veces_cerrado > 0) await cieCargarBitacora(c.id).catch(() => {});
+  if (l.pago_ids?.length) await cieCargarPendientes().catch(() => {});
   ciePintar();
 }
 async function cieEliminar(c) {
-  if (!confirm(`¿Eliminar el cierre ${c.numero}? Su número no se volverá a usar.`)) return;
+  if (!confirm(`¿Eliminar la entrega ${c.numero}? Su número no se volverá a usar.`)) return;
   const { error } = await db.from("cie_cierres").delete().eq("id", c.id);
-  if (error) return fallo(error, "No se pudo eliminar el cierre.");
+  if (error) return fallo(error, "No se pudo eliminar la entrega.");
   cie.cierres = cie.cierres.filter((x) => x.id !== c.id);
   cie.lineas = cie.lineas.filter((x) => x.cierre_id !== c.id);
   cie.actual = null;
+  await cieCargarPendientes().catch(() => {});
   ciePintar();
-  avisar("Cierre eliminado.");
+  avisar("Entrega eliminada.");
 }
 function cieProblemas(c) {
   const ls = cieLineasDe(c.id);
   const p = [];
-  if (!c.vendedor_id) p.push("Falta el vendedor que hace la entrega.");
+  if (!c.vendedor_id) p.push("Falta el usuario que hace la entrega.");
   if (!ls.length) p.push("No hay servicios.");
   const sinRack = ls.filter((l) => !Number(l.rack)).length;
   if (sinRack) p.push(`${sinRack} servicio(s) con total rack en 0.`);
@@ -461,7 +496,7 @@ function cieFormCerrar(c) {
   const activos = cie.admins.filter((a) => a.activo);
   const yo = activos.some((a) => a.id === app.yo?.id) ? app.yo.id : activos[0]?.id;
   comModalCie(c.numero, "Recibir y cerrar", `
-    ${p.length ? `<div class="cie-aviso"><strong>Revise antes de cerrar:</strong><ul>${p.map((x) => `<li>${escapar(x)}</li>`).join("")}</ul></div>` : ""}
+    ${p.length ? `<div class="cie-aviso"><strong>Revise antes de recibir:</strong><ul>${p.map((x) => `<li>${escapar(x)}</li>`).join("")}</ul></div>` : ""}
     <div class="com-form">
       <label class="ancho">Administrador que recibe <select id="ccAdmin">${activos.map((a) => `<option value="${a.id}" ${a.id === yo ? "selected" : ""}>${escapar(a.nombre)}</option>`).join("")}</select></label>
     </div>
@@ -475,22 +510,22 @@ async function cieCerrar(c) {
   if (error) return fallo(error, "No se pudo cerrar.");
   stfCerrarModal();
   await cieCargar(); ciePintar();
-  avisar(`Cierre ${c.numero} recibido y cerrado.`);
+  avisar(`Entrega ${c.numero} recibida y cerrada.`);
 }
 function cieFormReabrir(c) {
   comModalCie(c.numero, "Reabrir para editar", `
-    <label class="cie-motivo">¿Por qué se reabre? <textarea id="crMotivo" rows="3" autofocus placeholder="Ej.: el vendedor entregó una factura que faltaba"></textarea></label>
-    <p class="nota">El motivo y su nombre quedan en la bitácora del cierre. Cada cambio que haga también se registra.</p>`,
+    <label class="cie-motivo">¿Por qué se reabre? <textarea id="crMotivo" rows="3" autofocus placeholder="Ej.: el usuario entregó un comprobante que faltaba"></textarea></label>
+    <p class="nota">El motivo y su nombre quedan en la bitácora de la entrega. Cada cambio que haga también se registra.</p>`,
     `<button type="button" class="btn primario" data-cie-modal="reabrir">Reabrir</button>`);
 }
 async function cieReabrir(c) {
   const motivo = $("crMotivo").value.trim();
-  if (motivo.length < 5) return avisar("Escriba el motivo para reabrir el cierre.", "error");
+  if (motivo.length < 5) return avisar("Escriba el motivo para reabrir la entrega.", "error");
   const { error } = await db.rpc("cie_reabrir", { p_id: c.id, p_motivo: motivo });
   if (error) return fallo(error, "No se pudo reabrir.");
   stfCerrarModal();
   await cieCargar(); ciePintar();
-  avisar(`Cierre ${c.numero} reabierto.`);
+  avisar(`Entrega ${c.numero} reabierta.`);
 }
 
 // ---------- Imprimir el documento ----------
@@ -506,8 +541,8 @@ function cieImprimirDoc(c) {
     <th class="num">${cieDinero(t[m].rack, m)}</th><th class="num">${cieDinero(t[m].neto, m)}</th><th class="num">${cieDinero(t[m].iva, m)}</th><th class="num">${cieDinero(t[m].ret, m)}</th><th class="num">${cieDinero(t[m].queda, m)}</th></tr>` : "";
   stfImprimir(`
     <div class="com-reporte cie-imp">
-      <div class="pla-recibo-cab"><div><strong>The House of Tours · Home Vacations CR</strong><br>Cierre de ventas · entrega de facturas</div><div class="der"><strong>${escapar(c.numero)}</strong><br>${fechaAnio(c.fecha)}</div></div>
-      <p><strong>Vendedor:</strong> ${escapar(cieNombreVend(c.vendedor_id))} &nbsp;·&nbsp; <strong>Documento:</strong> ${escapar(c.documento || "—")} &nbsp;·&nbsp; <strong>Recibido por:</strong> ${c.recibido_por ? escapar(cieNombreUsuario(c.recibido_por)) + (c.recibido_en ? ` (${fechaHora(c.recibido_en)})` : "") : "—"}${c.estado === "abierto" ? " &nbsp;·&nbsp; <em>Documento abierto (sin cerrar)</em>" : ""}</p>
+      <div class="pla-recibo-cab"><div><strong>The House of Tours · Home Vacations CR</strong><br>Entrega de ventas</div><div class="der"><strong>${escapar(c.numero)}</strong><br>${fechaAnio(c.fecha)}</div></div>
+      <p><strong>Usuario:</strong> ${escapar(cieNombreVend(c.vendedor_id))} &nbsp;·&nbsp; <strong>Documento:</strong> ${escapar(c.documento || "—")} &nbsp;·&nbsp; <strong>Recibido por:</strong> ${c.recibido_por ? escapar(cieNombreUsuario(c.recibido_por)) + (c.recibido_en ? ` (${fechaHora(c.recibido_en)})` : "") : "—"}${c.estado === "abierto" ? " &nbsp;·&nbsp; <em>Documento abierto (sin cerrar)</em>" : ""}</p>
       ${c.nota ? `<p><strong>Nota:</strong> ${escapar(c.nota)}</p>` : ""}
       <table class="com-recibo-tabla"><thead><tr><th>Orden</th><th>Servicio</th><th>Cliente</th><th>Pago</th><th class="num">Rack</th><th class="num">Neto</th><th class="num">IVA</th><th class="num">Retención</th><th class="num">Queda</th></tr></thead>
         <tbody>${filas}</tbody><tfoot>${tot("USD")}${tot("CRC")}</tfoot></table>
@@ -627,34 +662,34 @@ function htmlCieReporte() {
       <input type="month" id="cieMes" value="${cie.mes}" aria-label="Mes del reporte">
       <button type="button" class="btn" data-cie-accion="mes" data-paso="1" aria-label="Mes siguiente">›</button></span>`}
       <label>Tipo de pago <select id="cieRepTipo"><option value="">Todos</option>${Object.entries(CIE_TIPOS).map(([k, n]) => `<option value="${k}" ${cie.rep.tipo === k ? "selected" : ""}>${n}</option>`).join("")}</select></label>
-      <label>Vendedor <select id="cieVendedor"><option value="">Todos</option>${cieOpcionesVendedor(cie.vendedor)}</select></label>
+      <label>Usuario <select id="cieVendedor"><option value="">Todos</option>${cieOpcionesVendedor(cie.vendedor)}</select></label>
       <span class="com-botones">
         <button type="button" class="btn" data-cie-accion="imprimir-rep" ${vacio ? "disabled" : ""}>Imprimir</button>
         <button type="button" class="btn" data-cie-accion="excel" ${vacio ? "disabled" : ""}>Excel</button>
       </span>
     </div>
     <h3 class="cie-rep-tit">Reporte ${cie.rep.modo === "mes" ? "de " : ""}${escapar(cieTituloRep())}</h3>
-    ${d.pendientes.length ? `<p class="cie-aviso">⚠ ${d.pendientes.length} cierre(s) del periodo sin recibir: ${d.pendientes.map((c) => `<button type="button" class="enlace" data-cie-accion="abrir" data-id="${c.id}">${escapar(c.numero)}</button> (${escapar(cieNombreVend(c.vendedor_id))})`).join(", ")}. No se suman hasta que se reciban y cierren.</p>` : ""}
-    ${vacio ? `<p class="nota">No hay cierres recibidos ${cie.rep.modo === "mes" ? "en " : ""}${escapar(cieTituloRep(false))}${cie.vendedor ? " para este vendedor" : ""}.</p>` : `
+    ${d.pendientes.length ? `<p class="cie-aviso">⚠ ${d.pendientes.length} entrega(s) del periodo sin recibir: ${d.pendientes.map((c) => `<button type="button" class="enlace" data-cie-accion="abrir" data-id="${c.id}">${escapar(c.numero)}</button> (${escapar(cieNombreVend(c.vendedor_id))})`).join(", ")}. No se suman hasta que se reciban y cierren.</p>` : ""}
+    ${vacio ? `<p class="nota">No hay entregas recibidas ${cie.rep.modo === "mes" ? "en " : ""}${escapar(cieTituloRep(false))}${cie.vendedor ? " para este usuario" : ""}.</p>` : `
     <div class="pla-kpis">
       <div><span>Efectivo recibido</span>${ciePar(t, "efectivo")}</div>
       <div><span>Cobrado con tarjeta</span>${ciePar(t, "tarjeta")}</div>
       <div class="destacado"><span>Queda a la empresa</span>${ciePar(t, "queda")}</div>
-      <div><span>Cierres recibidos</span><b>${d.cerrados.length}</b><small>de ${vend.length} vendedor(es)</small></div>
+      <div><span>Entregas recibidas</span><b>${d.cerrados.length}</b><small>de ${vend.length} usuario(s)</small></div>
     </div>
     <div class="det-seccion sin-margen"><h3>Por tipo de pago</h3>${monedas.map(tablaTipos).join("")}</div>
     <div class="det-seccion sin-margen"><h3>Efectivo y tarjeta por semana</h3>
       <p class="cie-leyenda"><span class="ef"></span> Efectivo (Cash + Cash facturado) <span class="tj"></span> Tarjeta · semanas de lunes a domingo</p>
       ${monedas.map(barras).join("")}</div>
-    <div class="det-seccion sin-margen"><h3>Por vendedor</h3>
+    <div class="det-seccion sin-margen"><h3>Por usuario</h3>
       <div class="tabla-scroll"><table class="tabla pla-tabla">
-        <thead><tr><th>Vendedor</th><th class="num">Cierres</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th></tr></thead>
+        <thead><tr><th>Usuario</th><th class="num">Entregas</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th></tr></thead>
         <tbody>${filasVend}</tbody>
         ${vend.length > 1 ? `<tfoot><tr><td><strong>Total</strong></td><td class="num">${d.cerrados.length}</td><td class="num">${ciePar(t, "efectivo")}</td><td class="num">${ciePar(t, "tarjeta")}</td><td class="num">${ciePar(t, "queda")}</td></tr></tfoot>` : ""}
       </table></div></div>`}
-    ${d.delMes.length ? `<div class="det-seccion sin-margen"><h3>Cierres del periodo (${d.delMes.length})</h3>
+    ${d.delMes.length ? `<div class="det-seccion sin-margen"><h3>Entregas del periodo (${d.delMes.length})</h3>
       <div class="tabla-scroll"><table class="tabla pla-tabla">
-        <thead><tr><th>Cierre</th><th>Fecha</th><th>Vendedor</th><th>Documento</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th>Estado</th></tr></thead>
+        <thead><tr><th>Entrega</th><th>Fecha</th><th>Usuario</th><th>Documento</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th>Estado</th></tr></thead>
         <tbody>${filasCie}</tbody></table></div></div>` : ""}`;
 }
 
@@ -674,15 +709,15 @@ function cieImprimirReporte() {
   }).join("");
   stfImprimir(`
     <div class="com-reporte cie-imp">
-      <h1>Reporte de cierres · ${escapar(cieTituloRep())}</h1>
-      <p>The House of Tours · Home Vacations CR · ${d.cerrados.length} cierre(s) recibidos${d.pendientes.length ? ` · ${d.pendientes.length} sin recibir (no incluidos)` : ""}</p>
+      <h1>Reporte de entregas · ${escapar(cieTituloRep())}</h1>
+      <p>The House of Tours · Home Vacations CR · ${d.cerrados.length} entrega(s) recibidas${d.pendientes.length ? ` · ${d.pendientes.length} sin recibir (no incluidos)` : ""}</p>
       <p><strong>Efectivo recibido:</strong> ${par(t, "efectivo")} &nbsp;·&nbsp; <strong>Tarjeta:</strong> ${par(t, "tarjeta")} &nbsp;·&nbsp; <strong>Queda a la empresa:</strong> ${par(t, "queda")}</p>
       ${monedas.map((m) => `<h2>Por tipo de pago · ${m === "USD" ? "dólares" : "colones"}</h2>
         <table class="com-recibo-tabla"><thead><tr><th>Tipo</th><th class="num">Servicios</th><th class="num">Rack</th><th class="num">IVA</th><th class="num">Retención</th><th class="num">Neto</th><th class="num">Queda</th></tr></thead><tbody>${tipos(m)}</tbody></table>`).join("")}
-      <h2>Por vendedor</h2>
-      <table class="com-recibo-tabla"><thead><tr><th>Vendedor</th><th class="num">Cierres</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th></tr></thead><tbody>${vend}</tbody></table>
-      <h2>Cierres recibidos</h2>
-      <table class="com-recibo-tabla"><thead><tr><th>Cierre</th><th>Fecha</th><th>Vendedor</th><th>Documento</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th></tr></thead><tbody>${lista}</tbody></table>
+      <h2>Por usuario</h2>
+      <table class="com-recibo-tabla"><thead><tr><th>Usuario</th><th class="num">Entregas</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th></tr></thead><tbody>${vend}</tbody></table>
+      <h2>Entregas recibidas</h2>
+      <table class="com-recibo-tabla"><thead><tr><th>Entrega</th><th>Fecha</th><th>Usuario</th><th>Documento</th><th class="num">Efectivo</th><th class="num">Tarjeta</th><th class="num">Queda</th></tr></thead><tbody>${lista}</tbody></table>
     </div>`);
 }
 
@@ -696,8 +731,8 @@ async function cieExcel() {
 
   const r = wb.addWorksheet("Resumen");
   r.columns = [{ width: 26 }, { width: 11 }, { width: 15 }, { width: 14 }, { width: 14 }, { width: 15 }, { width: 15 }, { width: 15 }];
-  r.addRow([`Reporte de cierres · ${cieTituloRep()}`]).font = { bold: true, size: 14 };
-  r.addRow([`${d.cerrados.length} cierre(s) recibidos${d.pendientes.length ? ` · ${d.pendientes.length} sin recibir (no incluidos)` : ""}`]);
+  r.addRow([`Reporte de entregas · ${cieTituloRep()}`]).font = { bold: true, size: 14 };
+  r.addRow([`${d.cerrados.length} entrega(s) recibidas${d.pendientes.length ? ` · ${d.pendientes.length} sin recibir (no incluidos)` : ""}`]);
   for (const m of CIE_MONEDAS.filter((x) => t[x].n)) {
     r.addRow([]);
     negrita(r.addRow([m === "USD" ? "DÓLARES" : "COLONES"]));
@@ -714,8 +749,8 @@ async function cieExcel() {
     const tj = r.addRow(["Cobrado con tarjeta", "", t[m].tarjeta]); tj.getCell(3).numFmt = fmt[m];
   }
   r.addRow([]);
-  negrita(r.addRow(["POR VENDEDOR"]));
-  negrita(r.addRow(["Vendedor", "Cierres", "Efectivo $", "Tarjeta $", "Queda $", "Efectivo ₡", "Tarjeta ₡", "Queda ₡"]));
+  negrita(r.addRow(["POR USUARIO"]));
+  negrita(r.addRow(["Usuario", "Entregas", "Efectivo $", "Tarjeta $", "Queda $", "Efectivo ₡", "Tarjeta ₡", "Queda ₡"]));
   for (const v of ciePorVendedor(d)) {
     const row = r.addRow([cieNombreVend(v.vendedor_id), v.cierres, v.t.USD.efectivo, v.t.USD.tarjeta, v.t.USD.queda, v.t.CRC.efectivo, v.t.CRC.tarjeta, v.t.CRC.queda]);
     for (let c = 3; c <= 5; c++) row.getCell(c).numFmt = fmt.USD;
@@ -724,7 +759,7 @@ async function cieExcel() {
   r.views = [{ showGridLines: false }];
 
   const s = wb.addWorksheet("Servicios");
-  s.columns = [["Cierre", 13], ["Fecha", 11], ["Vendedor", 26], ["Documento", 11], ["Orden", 11], ["Servicio", 32], ["Cliente", 24], ["Pago", 15], ["Moneda", 8], ["Rack", 12], ["IVA", 11], ["Retención", 11], ["Neto", 12], ["Queda", 12]]
+  s.columns = [["Entrega", 13], ["Fecha", 11], ["Usuario", 26], ["Documento", 11], ["Orden", 11], ["Servicio", 32], ["Cliente", 24], ["Pago", 15], ["Moneda", 8], ["Rack", 12], ["IVA", 11], ["Retención", 11], ["Neto", 12], ["Queda", 12]]
     .map(([header, width]) => ({ header, width }));
   s.getRow(1).font = { bold: true };
   for (const c of d.cerrados.slice().sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.id - b.id)) {
@@ -737,7 +772,7 @@ async function cieExcel() {
   s.getColumn(2).numFmt = "dd/mm/yyyy";
   s.views = [{ state: "frozen", ySplit: 1 }];
   s.autoFilter = { from: "A1", to: "N1" };
-  stfDescargar(new Blob([await wb.xlsx.writeBuffer()]), `Cierres_${nombreArchivo(cie.rep.modo === "rango" ? `${d.desde}_a_${d.hasta}` : cieNombreMes(cie.mes))}${cie.rep.tipo ? "_" + nombreArchivo(CIE_TIPOS[cie.rep.tipo]) : ""}.xlsx`);
+  stfDescargar(new Blob([await wb.xlsx.writeBuffer()]), `Entregas_${nombreArchivo(cie.rep.modo === "rango" ? `${d.desde}_a_${d.hasta}` : cieNombreMes(cie.mes))}${cie.rep.tipo ? "_" + nombreArchivo(CIE_TIPOS[cie.rep.tipo]) : ""}.xlsx`);
 }
 
 // =====================================================
@@ -749,11 +784,8 @@ $("staffContenido").addEventListener("click", (e) => {
   if (!b) return;
   const c = cieCierre(cie.actual);
   const acciones = {
-    "vista": async () => {
-      cie.vista = b.dataset.vista; cie.actual = null;
-      if (cie.vista === "cajas" && typeof cjhCargar === "function") cie.cajas = await cjhCargar().catch(() => cie.cajas);
-      ciePintar();
-    },
+    "vista": () => { cie.vista = b.dataset.vista; cie.actual = null; ciePintar(); },
+    "traer": () => cieTraer(c),
     "nuevo": () => cieFormNuevo(),
     "abrir": async () => { cie.actual = Number(b.dataset.id); await cieCargarBitacora(cie.actual).catch(() => (cie.bitacora = [])); ciePintar(); window.scrollTo(0, 0); },
     "volver": () => { cie.actual = null; ciePintar(); },
@@ -791,8 +823,6 @@ $("staffContenido").addEventListener("change", (e) => {
   if (t.id === "cieMes") { if (t.value) cie.mes = t.value; return ciePintar(); }
   if (t.id === "cieVendedor") { cie.vendedor = t.value; return ciePintar(); }
   if (t.id === "cieVerCargos") { cie.verCargos = t.value; return ciePintar(); }
-  if (t.id === "cjhMes") { if (t.value) cjh.mes = t.value; return ciePintar(); }
-  if (t.id === "cjhUsuario") { cjh.usuario = t.value; return ciePintar(); }
   if (t.id === "cieRepTipo") { cie.rep.tipo = t.value; return ciePintar(); }
   if (t.id === "cieRepModo") {
     cie.rep.modo = t.value;
@@ -842,4 +872,10 @@ document.addEventListener("click", (e) => {
     "reabrir": () => cieReabrir(c)
   };
   if (acciones[b.dataset.cieModal]) conBoton(b, async () => { await acciones[b.dataset.cieModal](); });
+});
+// Nueva entrega: muestra cuántos cobros pendientes tiene el usuario elegido
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "cnPersona" || !$("cnPend")) return;
+  const n = ciePendientesDe(e.target.value);
+  $("cnPend").textContent = e.target.value ? (n ? `(${n} cobro(s))` : "(no tiene pendientes)") : "";
 });

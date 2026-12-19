@@ -2,8 +2,11 @@
 // CAJA POR TURNO (rediseño de la reserva manual, etapa 3)
 // · Cada usuario abre su caja con un fondo en USD y CRC; sin caja abierta no se cobra en efectivo.
 // · Los cobros del turno (efectivo, tarjeta, transferencia, SINPE) quedan ligados a su caja.
-// · Al cerrar: conteo físico, diferencia (nota obligatoria si no cuadra), a quién se entrega,
-//   y se crea solo el documento en Personal y horarios › Cierres (CI-AA-00001).
+// · Al cerrar: conteo físico, diferencia (nota obligatoria si no cuadra) y a quién se entrega.
+//   El cierre de caja tiene su consecutivo CC-AA-00001 y queda en Staff › Cajas (cajas.js).
+// · 19-dic-2026: Cajas y Entregas son procesos separados. El efectivo que el usuario ya
+//   entregó en Entregas durante el turno se descuenta del "debe haber". Si cierra con
+//   cobros sin entregar, solo se avisa (queda en la bitácora de la caja).
 // (usa utilidades de panel.js)
 // =====================================================
 
@@ -24,6 +27,7 @@ function pintarMenuCaja() {
 }
 
 const cajaUSD = (n) => dinero(n);
+const cjEntregado = (pagoId) => (caja.totales?.entregados || []).includes(pagoId);
 const cajaCRC = (n) => "₡" + Math.round(Number(n) || 0).toLocaleString("es-CR");
 
 async function cargarMovimientosCaja() {
@@ -266,16 +270,18 @@ function htmlTurnoCaja() {
       <td class="num">${p.metodo === "Efectivo" && p.moneda === "CRC" ? cajaCRC(p.recibido) : cajaUSD(p.recibido ?? p.monto)}</td>
       <td class="num">${Number(p.vuelto) ? (p.vuelto_moneda === "CRC" ? cajaCRC(p.vuelto) : cajaUSD(p.vuelto)) : "—"}</td>
       <td>${escapar(p.referencia || "")}</td>
+      <td>${p.anulado_en ? "" : cjEntregado(p.id) ? `<span class="cj-ok">Entregado</span>` : `<span class="cj-pend">Sin entregar</span>`}</td>
     </tr>`).join("");
+  const sinEnt = Number(t.sin_entregar) || 0;
   return `${htmlDetalleApertura(k)}
     <section class="mn-card">
-      <div class="mn-card-cab"><h3>Movimientos del turno</h3><span class="nota">${caja.pagos.length} ${caja.pagos.length === 1 ? "pago" : "pagos"}</span></div>
+      <div class="mn-card-cab"><h3>Movimientos del turno</h3><span class="nota">${caja.pagos.length} ${caja.pagos.length === 1 ? "pago" : "pagos"}${(t.entregas || []).length ? ` · entregados en ${t.entregas.map(escapar).join(", ")}` : ""}</span></div>
       ${caja.pagos.length ? `<div class="tabla-scroll"><table class="tabla cj-tabla">
-        <thead><tr><th>Recibo</th><th>Hora</th><th>Reserva</th><th>Método</th><th class="num">Recibido</th><th class="num">Vuelto</th><th>Ref.</th></tr></thead>
+        <thead><tr><th>Recibo</th><th>Hora</th><th>Reserva</th><th>Método</th><th class="num">Recibido</th><th class="num">Vuelto</th><th>Ref.</th><th>Entregas</th></tr></thead>
         <tbody>${filas}</tbody></table></div>` : `<p class="nota">Todavía no hay cobros en este turno.</p>`}
     </section>
 
-    <h3 class="cj-paso-titulo">Cierre del turno <span class="nota">· se agrega a Cierres (administración)</span></h3>
+    <h3 class="cj-paso-titulo">Cierre del turno <span class="nota">· queda en el historial de Cajas (administración)</span></h3>
 
     <section class="mn-card">
       <div class="mn-card-cab"><h3>1 · ${escapar(tq.nombre)}</h3><span class="nota">No se suman al efectivo · ${cajaUSD(tq.valor)} c/u</span></div>
@@ -296,15 +302,15 @@ function htmlTurnoCaja() {
       <div class="mn-card-cab"><h3>2 · Conteo físico de todo el efectivo</h3><span class="nota">Cuente todo lo que hay en la gaveta</span></div>
       ${htmlDen("conteo")}
       <div class="tabla-scroll"><table class="tabla cj-tabla">
-        <thead><tr><th></th><th class="num">Fondo</th><th class="num">Cobrado</th><th class="num">Vueltos</th><th class="num">Tiquetes</th><th class="num">Debe haber</th><th class="num">Conteo</th><th class="num">Diferencia</th></tr></thead>
+        <thead><tr><th></th><th class="num">Fondo</th><th class="num">Cobrado</th><th class="num">Vueltos</th><th class="num">Ya entregado<small>en Entregas</small></th><th class="num">Tiquetes</th><th class="num">Debe haber</th><th class="num">Conteo</th><th class="num">Diferencia</th></tr></thead>
         <tbody>
-          <tr><td><strong>Efectivo USD</strong></td><td class="num">${cajaUSD(k.fondo_usd)}</td><td class="num">${cajaUSD(t.usd_recibido)}</td><td class="num">${cajaUSD(t.usd_vuelto)}</td>
+          <tr><td><strong>Efectivo USD</strong></td><td class="num">${cajaUSD(k.fondo_usd)}</td><td class="num">${cajaUSD(t.usd_recibido)}</td><td class="num">${cajaUSD(t.usd_vuelto)}</td><td class="num">${Number(t.usd_entregado) ? "−" + cajaUSD(t.usd_entregado) : "—"}</td>
             <td class="num" id="cjTqUsd">—</td><td class="num"><strong id="cjEspUsd"></strong></td><td class="num" id="cjCntUsd"></td><td class="num" id="cjDifUsd">—</td></tr>
-          <tr><td><strong>Efectivo CRC</strong></td><td class="num">${cajaCRC(k.fondo_crc)}</td><td class="num">${cajaCRC(t.crc_recibido)}</td><td class="num">${cajaCRC(t.crc_vuelto)}</td>
+          <tr><td><strong>Efectivo CRC</strong></td><td class="num">${cajaCRC(k.fondo_crc)}</td><td class="num">${cajaCRC(t.crc_recibido)}</td><td class="num">${cajaCRC(t.crc_vuelto)}</td><td class="num">${Number(t.crc_entregado) ? "−" + cajaCRC(t.crc_entregado) : "—"}</td>
             <td class="num" id="cjTqCrc">—</td><td class="num"><strong id="cjEspCrc"></strong></td><td class="num" id="cjCntCrc"></td><td class="num" id="cjDifCrc">—</td></tr>
-          <tr><td>Tarjeta</td><td></td><td class="num">${cajaUSD(t.tarjeta)}</td><td></td><td></td><td class="nota" colspan="3">Según el cierre del datáfono</td></tr>
-          <tr><td>Transferencia</td><td></td><td class="num">${cajaUSD(t.transferencia)}</td><td></td><td></td><td class="nota" colspan="3">Según los comprobantes</td></tr>
-          <tr><td>SINPE Móvil</td><td></td><td class="num">${cajaUSD(t.sinpe)}</td><td></td><td></td><td class="nota" colspan="3">Según los comprobantes</td></tr>
+          <tr><td>Tarjeta</td><td></td><td class="num">${cajaUSD(t.tarjeta)}</td><td></td><td></td><td></td><td class="nota" colspan="3">Según el cierre del datáfono</td></tr>
+          <tr><td>Transferencia</td><td></td><td class="num">${cajaUSD(t.transferencia)}</td><td></td><td></td><td></td><td class="nota" colspan="3">Según los comprobantes</td></tr>
+          <tr><td>SINPE Móvil</td><td></td><td class="num">${cajaUSD(t.sinpe)}</td><td></td><td></td><td></td><td class="nota" colspan="3">Según los comprobantes</td></tr>
         </tbody></table></div>
       <label class="mn-l" id="cjNotaWrap" hidden>Explique la diferencia del conteo (obligatoria)<input id="cjNota" placeholder="Por qué sobra o falta dinero"></label>
     </section>
@@ -319,6 +325,7 @@ function htmlTurnoCaja() {
 
     <section class="mn-card cj-entrega-card">
       <div class="mn-card-cab"><h3>4 · Entrega</h3></div>
+      ${sinEnt ? `<p class="cj-aviso-pend">⚠ Tiene ${sinEnt} cobro(s) que todavía no ha entregado en Entregas. Puede cerrar la caja igual; quedará anotado en la bitácora.</p>` : ""}
       <div class="cj-entrega">
         <div class="mn-l">A entregar<strong class="cj-grande" id="cjEntregaTotal"></strong></div>
         <div class="mn-l">Desglose<div class="cj-chips" id="cjEntregaDesglose"></div></div>
@@ -334,7 +341,7 @@ function datosCierre() {
   const k = caja.actual, t = caja.totales || {}, n = (x) => Number(x) || 0;
   const tq = caja.cfg.tiquete, f = caja.cfg.fondo;
   const cobUsd = cjR2(cjNum("cjTiqCobUsd")), cobCrc = Math.round(cjNum("cjTiqCobCrc"));
-  const esp = { USD: cjR2(n(k.fondo_usd) + n(t.usd_recibido) - n(t.usd_vuelto) + cobUsd), CRC: Math.round(n(k.fondo_crc) + n(t.crc_recibido) - n(t.crc_vuelto) + cobCrc) };
+  const esp = { USD: cjR2(n(k.fondo_usd) + n(t.usd_recibido) - n(t.usd_vuelto) - n(t.usd_entregado) + cobUsd), CRC: Math.round(n(k.fondo_crc) + n(t.crc_recibido) - n(t.crc_vuelto) - n(t.crc_entregado) + cobCrc) };
   const cnt = { USD: cjTotal("conteo", "USD"), CRC: cjTotal("conteo", "CRC") };
   const dif = { USD: cjR2(cnt.USD - esp.USD), CRC: cnt.CRC - esp.CRC };
   const qd = { USD: cjTotal("queda", "USD"), CRC: cjTotal("queda", "CRC") };
@@ -395,14 +402,15 @@ async function accionCerrar(b) {
   if (d.noFijo && !$("cjNotaQueda").value.trim()) { $("cjNotaQueda").focus(); return avisar("No queda el fondo fijo: escriba la justificación.", "error"); }
   if (!$("cjEntrega").value) { $("cjEntrega").focus(); return avisar("Elige el administrador que recibe la caja.", "error"); }
   const quien = $("cjEntrega").selectedOptions[0]?.textContent || "";
-  if (!confirm(`¿Cerrar la caja y entregar ${cajaCRC(d.ent.CRC)} y ${cajaUSD(d.ent.USD)} a ${quien}?\nSe creará el documento en Cierres y ya no podrá cobrar en efectivo hasta abrir otra.`)) return;
+  const sinEnt = Number(caja.totales?.sin_entregar) || 0;
+  if (!confirm(`¿Cerrar la caja y entregar ${cajaCRC(d.ent.CRC)} y ${cajaUSD(d.ent.USD)} a ${quien}?${sinEnt ? `\nOjo: ${sinEnt} cobro(s) siguen sin entregar en Entregas (quedará en la bitácora).` : ""}\nYa no podrá cobrar en efectivo hasta abrir otra caja.`)) return;
   await conBoton(b, async () => {
     const { data, error } = await db.rpc("cerrar_caja_v2", {
       p_caja: caja.actual.id, p_conteo: cjLimpio(caja.den.conteo.det), p_queda: cjLimpio(caja.den.queda.det),
       p_tiquetes: d.tiq, p_tiq_recibidos: d.tiqRec, p_tiq_cobro_usd: d.cobUsd, p_tiq_cobro_crc: d.cobCrc,
       p_nota: $("cjNota").value.trim() || null, p_nota_queda: $("cjNotaQueda").value.trim() || null, p_entrega: $("cjEntrega").value });
     if (error) return fallo(error, "No se pudo cerrar la caja.");
-    avisar(`Caja cerrada · documento ${data.cierre} enviado a Cierres.`);
+    avisar(`Caja cerrada · cierre ${data.cierre}.${data.sin_entregar ? ` Quedó anotado que ${data.sin_entregar} cobro(s) no se habían entregado.` : ""}`);
     await abrirVentanaCaja();
     if (app.actual && !$("detalle").hidden) pintarDetalle();
   });
@@ -493,61 +501,3 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("caja
 document.addEventListener("datos-actualizados", cargarCaja);
 document.addEventListener("tablero-actualizado", () => { if (!caja.actual && app.yo) cargarCaja(); });
 if (app.yo) cargarCaja();
-
-// =====================================================
-// HISTORIAL DE CAJAS (administración › Cierres › Cajas)
-// =====================================================
-const cjh = { usuario: "", mes: "" };
-async function cjhCargar() {
-  const { data, error } = await db.from("cajas").select("*").order("id", { ascending: false }).limit(1000);
-  if (error) throw error;
-  return data;
-}
-function htmlCjhLista(cajas) {
-  if (!cjh.mes) { const d = new Date(); cjh.mes = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; }
-  const mesDe = (ts) => { const d = new Date(ts); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
-  const lista = cajas.filter((k) => (!cjh.usuario || k.usuario_id === cjh.usuario) && (k.estado === "abierta" || mesDe(k.abierta_en) === cjh.mes));
-  const usuarios = [...new Set(cajas.map((k) => k.usuario_id))].map((id) => [id, nombrePerfil(id) || "—"]).sort((a, b) => a[1].localeCompare(b[1], "es"));
-  const dif = (k) => {
-    if (k.estado === "abierta") return `<span class="rv-chip ok">Abierta</span>`;
-    const u = Number(k.dif_usd) || 0, c = Number(k.dif_crc) || 0;
-    return u || c ? `<span class="cj-dif">${c ? cjSigno("CRC", c) : ""}${c && u ? "<br>" : ""}${u ? cjSigno("USD", u) : ""}</span>` : `<span class="cj-ok">✔ Cuadra</span>`;
-  };
-  const filas = lista.map((k) => {
-    const notas = [
-      k.aviso_apertura ? `⚠ Apertura: ${escapar(k.aviso_apertura)}` : "",
-      k.nota_apertura ? `Justificación apertura: ${escapar(k.nota_apertura)}` : "",
-      k.nota ? `Nota del conteo: ${escapar(k.nota)}` : "",
-      k.nota_queda ? `Fondo: ${escapar(k.nota_queda)}` : ""
-    ].filter(Boolean);
-    return `<tr>
-      <td><strong>${escapar(k.numero)}</strong></td>
-      <td>${escapar(nombrePerfil(k.usuario_id))}</td>
-      <td>${escapar(fechaHora(k.abierta_en))}<br><small>${cajaCRC(k.fondo_crc)} · ${cajaUSD(k.fondo_usd)}</small></td>
-      <td>${k.cerrada_en ? escapar(fechaHora(k.cerrada_en)) : "—"}</td>
-      <td class="num">${k.esperado_crc != null ? `${cajaCRC(k.esperado_crc)}<br>${cajaUSD(k.esperado_usd)}` : "—"}</td>
-      <td class="num">${k.conteo_crc != null ? `${cajaCRC(k.conteo_crc)}<br>${cajaUSD(k.conteo_usd)}` : "—"}</td>
-      <td class="num">${dif(k)}</td>
-      <td class="num">${k.entrega_crc != null ? `${cajaCRC(k.entrega_crc)}<br>${cajaUSD(k.entrega_usd)}` : "—"}</td>
-      <td class="num">${k.queda_crc != null ? `${cajaCRC(k.queda_crc)}<br>${cajaUSD(k.queda_usd)}` : "—"}</td>
-      <td class="num">${k.tiq_apertura != null ? k.tiq_apertura : "—"} → ${k.tiq_cierre != null ? k.tiq_cierre : "—"}${k.tiq_vendidos != null ? `<br><small>${k.tiq_vendidos} vendido(s)</small>` : ""}</td>
-      <td class="cjh-notas">${notas.length ? notas.map((x) => `<div>${x}</div>`).join("") : `<span class="nota">—</span>`}</td>
-      <td>${k.cierre_id ? `<button type="button" class="enlace" data-cie-accion="abrir" data-id="${k.cierre_id}">Ver cierre</button>` : ""}</td>
-    </tr>`;
-  }).join("");
-  const conDif = lista.filter((k) => k.estado === "cerrada" && (Number(k.dif_usd) || Number(k.dif_crc))).length;
-  const conAviso = lista.filter((k) => k.aviso_apertura || k.nota_queda).length;
-  return `
-    <p class="nota">Cada turno de caja: apertura, cierre, sobrantes o faltantes y justificaciones. Las cajas abiertas siempre aparecen.</p>
-    <div class="pla-nav no-imprimir cie-filtros">
-      <label>Mes <input type="month" id="cjhMes" value="${cjh.mes}"></label>
-      <label>Usuario <select id="cjhUsuario"><option value="">Todos</option>${usuarios.map(([id, n]) => `<option value="${id}"${cjh.usuario === id ? " selected" : ""}>${escapar(n)}</option>`).join("")}</select></label>
-      <span class="nota">${lista.length} caja(s) · ${conDif} con diferencia en el conteo · ${conAviso} con avisos de fondo</span>
-    </div>
-    <div class="det-seccion sin-margen">
-      <div class="tabla-scroll"><table class="tabla pla-tabla cjh-tabla">
-        <thead><tr><th>Caja</th><th>Usuario</th><th>Apertura · fondo</th><th>Cierre</th><th class="num">Debe haber</th><th class="num">Conteo</th><th class="num">Diferencia</th><th class="num">Entregó</th><th class="num">Quedó</th><th class="num">Tiquetes</th><th>Avisos y justificaciones</th><th></th></tr></thead>
-        <tbody>${filas || `<tr><td colspan="12" class="nota">No hay cajas en este periodo.</td></tr>`}</tbody>
-      </table></div>
-    </div>`;
-}

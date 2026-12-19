@@ -313,3 +313,6 @@ p.cj-ok { margin: 0; font-size: 13px; }
   .cj-otro:not(.cj-otro-cab) { padding-bottom: 8px; border-bottom: 1px solid #E1E8E5; }
   .cj-otro input[data-campo="descripcion"] { grid-column: 1 / -1; }
 }
+.cj-pend { color: #8A3B12; font-weight: 700; font-size: 12px; }
+.cj-aviso-pend { margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; background: #FBF1D6; color: #6E4F05; font-size: 13px; }
+.cj-tabla th small { display: block; font-weight: 400; text-transform: none; }

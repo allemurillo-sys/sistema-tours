@@ -51,7 +51,8 @@ const stfPestanaPermitida = (p) =>
   p === "horarios" || (p === "perfiles" && stfVePerfiles()) || (p === "planilla" && stfEsAdmin()) ||
   (p === "comisiones" && typeof comVe === "function" && comVe()) ||
   (p === "miscomisiones" && typeof mcVe === "function" && mcVe()) ||
-  (p === "cierres" && typeof cieVe === "function" && cieVe());
+  (p === "cierres" && typeof cieVe === "function" && cieVe()) ||
+  (p === "cajas" && typeof cjhVe === "function" && cjhVe());
 
 // ---------- Utilidades compartidas con planilla.js ----------
 function colones(n, decimales = 0) {
@@ -200,6 +201,7 @@ async function stfAbrir(recargar = false) {
   if (stf.pestana === "comisiones") return comAbrir(recargar);
   if (stf.pestana === "miscomisiones") return mcAbrir(recargar);
   if (stf.pestana === "cierres") return cieAbrir(recargar);
+  if (stf.pestana === "cajas") return cjhAbrir(recargar);
   if (recargar || !stf.cargado) {
     $("staffContenido").innerHTML = `<p class="nota">Cargando…</p>`;
     try { await stfCargar(); } catch (error) {
