@@ -270,7 +270,6 @@ function prepararCierre() {
 
 function htmlTurnoCaja() {
   const k = caja.actual, t = caja.totales || {}, tq = caja.cfg.tiquete, f = caja.cfg.fondo;
-  const admins = app.perfiles.filter((p) => p.rol === "administrador" && p.activo !== false).sort((a, b) => a.nombre.localeCompare(b.nombre));
   const filas = caja.pagos.map((p) => `
     <tr class="${p.anulado_en ? "cj-anulado" : ""}">
       <td>${escapar(p.recibos?.numero || "")}</td>
@@ -343,8 +342,7 @@ function htmlTurnoCaja() {
         <div class="mn-l">Desglose<div class="cj-chips" id="cjEntregaDesglose"></div></div>
       </div>
       <div class="cj-g">
-        <label class="mn-l">Entrega a<select id="cjEntrega"><option value="">Elige el administrador</option>${admins.map((a) => `<option value="${a.id}">${escapar(a.nombre)}</option>`).join("")}</select></label>
-        <button type="button" class="btn primario" data-caja="cerrar">Cerrar caja y entregar</button>
+        <button type="button" class="btn primario" data-caja="cerrar">Cerrar caja</button>
       </div>
     </section>`;
 }
@@ -413,15 +411,13 @@ async function accionCerrar(b) {
   if (d.hayDif && !$("cjNota").value.trim()) { $("cjNota").focus(); return avisar("Hay diferencia en el conteo: escriba la explicación.", "error"); }
   if (d.excede.length) return avisar("En «Queda en caja» no puede dejar más billetes o monedas de los que contó.", "error");
   if (d.noFijo && !$("cjNotaQueda").value.trim()) { $("cjNotaQueda").focus(); return avisar("No queda el fondo fijo: escriba la justificación.", "error"); }
-  if (!$("cjEntrega").value) { $("cjEntrega").focus(); return avisar("Elige el administrador que recibe la caja.", "error"); }
-  const quien = $("cjEntrega").selectedOptions[0]?.textContent || "";
   const sinEnt = Number(caja.totales?.sin_entregar) || 0;
-  if (!confirm(`¿Cerrar la caja y entregar ${cajaCRC(d.ent.CRC)} y ${cajaUSD(d.ent.USD)} a ${quien}?${sinEnt ? `\nOjo: ${sinEnt} cobro(s) siguen sin entregar en Entregas (quedará en la bitácora).` : ""}\nYa no podrá cobrar en efectivo hasta abrir otra caja.`)) return;
+  if (!confirm(`¿Cerrar la caja? A entregar: ${cajaCRC(d.ent.CRC)} y ${cajaUSD(d.ent.USD)}.${sinEnt ? `\nOjo: ${sinEnt} cobro(s) siguen sin entregar en Entregas (quedará en la bitácora).` : ""}\nYa no podrá cobrar en efectivo hasta abrir otra caja.`)) return;
   await conBoton(b, async () => {
     const { data, error } = await db.rpc("cerrar_caja_v2", {
       p_caja: caja.actual.id, p_conteo: cjLimpio(caja.den.conteo.det), p_queda: cjLimpio(caja.den.queda.det),
       p_tiquetes: d.tiq, p_tiq_recibidos: d.tiqRec, p_tiq_cobro_usd: d.cobUsd, p_tiq_cobro_crc: d.cobCrc,
-      p_nota: $("cjNota").value.trim() || null, p_nota_queda: $("cjNotaQueda").value.trim() || null, p_entrega: $("cjEntrega").value,
+      p_nota: $("cjNota").value.trim() || null, p_nota_queda: $("cjNotaQueda").value.trim() || null, p_entrega: null,
       p_nota_tiq: d.tiq > d.tq.max ? $("cjNotaTiq").value.trim() : null });
     if (error) return fallo(error, "No se pudo cerrar la caja.");
     avisar(`Caja cerrada · cierre ${data.cierre}.${data.sin_entregar ? ` Quedó anotado que ${data.sin_entregar} cobro(s) no se habían entregado.` : ""}`);
