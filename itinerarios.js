@@ -289,8 +289,8 @@ function itnTotales() {
 function itnProblemas(s) {
   const f = [];
   const ed = itn.ed;
-  if (!/^\d{5}$/.test(s.orden)) f.push("Nº de orden: P + 5 números");
-  else if (ed.servicios.some((x) => x !== s && x.orden === s.orden)) f.push("Nº de orden repetido en este itinerario");
+  if (!/^\d{1,5}$/.test(s.orden)) f.push("Nº de orden: escribe los números después de la P");
+  else if (ed.servicios.some((x) => x !== s && x.orden.padStart(5, "0") === s.orden.padStart(5, "0"))) f.push("Nº de orden repetido en este itinerario");
   else if (s.pLibre === false) f.push("Nº de orden ya usado en otro itinerario");
   if (!s.fecha) f.push("la fecha");
   else if (!s.id || s.fecha !== s.fechaGuardada) {
@@ -404,7 +404,7 @@ function itnHtmlServ(s) {
   <section class="itn-card itn-serv ${estadoClase}" data-k="${s.k}">
     <div class="itn-fila itn-fila-cab">
       <label class="itn-p">Nº de orden
-        <span class="itn-p-caja ${s.orden && (probs.some((p) => p.startsWith("Nº")) ) ? "itn-error" : ""}"><span>P</span><input inputmode="numeric" maxlength="5" data-itn-s="orden" value="${escapar(s.orden)}" placeholder="00000" aria-label="Número de orden, 5 números"></span>
+        <span class="itn-p-caja ${s.orden && (probs.some((p) => p.startsWith("Nº")) ) ? "itn-error" : ""}"><span>P</span><input inputmode="numeric" maxlength="5" data-itn-s="orden" value="${escapar(s.orden)}" placeholder="Ej.: 01234" aria-label="Número de orden: hasta 5 números, se completa con ceros"></span>
         <span class="itn-ayuda" data-itn-pmsg>${s.pLibre === true ? "✓ Disponible" : ""}</span>
       </label>
       <label class="itn-fecha">Fecha del servicio<input type="date" data-itn-s="fecha" value="${escapar(s.fecha)}" min="${s.id && s.fecha === s.fechaGuardada ? "" : (itn.ed.inicioGuardado && !s.id && itn.ed.inicioGuardado > itnHoy() ? itn.ed.inicioGuardado : itnHoy())}"></label>
@@ -545,8 +545,8 @@ function itnMarcarCambio(s, campo, input) {
 // Verifica en la base que el Nº P no esté usado en otro itinerario
 async function itnRevisarP(s) {
   s.pLibre = null;
-  if (!/^\d{5}$/.test(s.orden)) return;
-  const p = "P" + s.orden;
+  if (!/^\d{1,5}$/.test(s.orden)) return;
+  const p = "P" + s.orden.padStart(5, "0");
   let q = db.from("itinerario_servicios").select("id, itinerario_id").eq("orden_p", p).limit(1);
   const { data } = await q;
   const otro = (data || []).find((x) => x.id !== s.id);
@@ -564,7 +564,7 @@ function itnPayload() {
     propiedad_id: ed.propOtra ? null : ed.propiedad_id, propiedad_texto: ed.propOtra ? ed.propiedad_texto.trim() : null,
     prepago_usd: itnNum(ed.prepago_usd), prepago_crc: itnNum(ed.prepago_crc),
     servicios: ed.servicios.map((s) => ({
-      id: s.id, orden_p: "P" + s.orden, fecha: s.fecha, hora: s.hora || null, estado: s.estado,
+      id: s.id, orden_p: "P" + String(s.orden).padStart(5, "0"), fecha: s.fecha, hora: s.hora || null, estado: s.estado,
       servicio_id: s.manual ? null : s.servicio_id, servicio_nombre: s.servicio_nombre.trim(),
       operador_nombre: s.operador_nombre.trim() || null, operador_manual: s.manual || s.operador_manual,
       tarifa_modo: s.tarifa_modo, moneda: s.moneda,
@@ -875,6 +875,11 @@ $("itnContenido").addEventListener("change", async (e) => {
       if (!s.pickup_hora && s.hora) s.pickup_hora = menos15(s.hora);
     }
     return itnRepintarServ(s);
+  }
+  if (t.dataset.itnS === "orden") {
+    // Se completa con ceros a la izquierda hasta 5 dígitos: 123 → 00123
+    if (/^\d{1,4}$/.test(s.orden)) { s.orden = s.orden.padStart(5, "0"); t.value = s.orden; itnRevisarP(s); }
+    return itnRefrescarServ(s);
   }
   if (t.dataset.itnS === "fecha" || t.dataset.itnS === "hora") {
     s[t.dataset.itnS] = t.value;
