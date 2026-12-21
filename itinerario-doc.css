@@ -1,0 +1,60 @@
+/* =====================================================
+   ITINERARIO DE SERVICIOS — documento (panel, página del cliente y exportación)
+   Colores fijos (sin variables) para que PDF/JPG salgan igual que en pantalla.
+   ===================================================== */
+.itd {
+  width: 816px; max-width: 100%; box-sizing: border-box; background: #fff; color: #23343D;
+  font-family: "Karla", "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: 1.45;
+  padding: 0 56px 8px; display: flex; flex-direction: column; gap: 18px;
+}
+.itd * { box-sizing: border-box; }
+.itd-cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; padding-top: 8px; }
+.itd-logo { max-width: 190px; max-height: 64px; object-fit: contain; }
+.itd-marca { font-family: "Bricolage Grotesque", "Segoe UI", sans-serif; font-weight: 700; font-size: 18px; color: #2F6E4F; }
+.itd-creado { text-align: right; }
+.itd-creado-v { font-size: 15px; font-weight: 700; margin-top: 2px; }
+.itd-lbl { font-size: 11px; color: #5B6B72; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; }
+.itd-titulo { margin: 0; font-family: "Bricolage Grotesque", "Segoe UI", sans-serif; font-size: 30px; font-weight: 700; color: #23343D; line-height: 1.15; }
+.itd-cliente { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 14px 16px; background: #F1F5F3; border-radius: 8px; }
+.itd-val { font-size: 16px; font-weight: 700; margin-top: 3px; }
+.itd-dia { display: flex; flex-direction: column; gap: 10px; }
+.itd-dia-t { margin: 4px 0 0; font-family: "Karla", "Segoe UI", sans-serif; font-size: 16px; font-weight: 700; color: #2F6E4F; border-bottom: 2px solid #2F6E4F; padding-bottom: 5px; }
+.itd-svc { border: 1px solid #D5DEDA; border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.itd-svc-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.itd-svc-id { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+.itd-sub { font-size: 13px; color: #5B6B72; white-space: nowrap; }
+.itd-sub strong { color: #23343D; font-size: 15px; }
+.itd-svc-nombre { font-size: 16px; font-weight: 700; }
+.itd-svc-det { font-size: 13px; color: #3A4A52; }
+.itd-precios { border-top: 1px solid #E3E9E6; padding-top: 7px; display: flex; flex-direction: column; gap: 3px; }
+.itd-ln { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.itd-nota { font-size: 13px; background: #F5F7F6; border-radius: 6px; padding: 7px 10px; color: #3A4A52; }
+.itd-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+.itd-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.itd-con { background: #DDF1E6; color: #1E6B43; }
+.itd-pro { background: #FBF1D6; color: #7A4B00; }
+.itd-cot { background: #E6EBEF; color: #3A4A5C; }
+.itd-pie { border: 2px solid #23343D; border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.itd-pie-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.itd-grande { font-size: 22px; font-weight: 700; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.itd-medio { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.itd-peq { font-size: 12px; color: #5B6B72; }
+.itd-saldo { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #FBF1D6; color: #7A4B00; border-radius: 6px; padding: 9px 14px; font-weight: 700; }
+.itd-saldo strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.itd-saldo.itd-pagado { background: #DDF1E6; color: #1E6B43; }
+.itd-elab { font-size: 13px; color: #3A4A52; }
+.itd-legal { font-size: 12px; color: #5B6B72; border-top: 1px solid #D5DEDA; padding-top: 10px; }
+/* Copia fuera de pantalla para exportar (ancho exacto de una hoja carta) */
+.itd-exportar { position: fixed; left: -10000px; top: 0; width: 816px; background: #fff; }
+.itd-exportar .itd { max-width: none; }
+/* En pantallas angostas (celular) el documento se acomoda; la exportación siempre usa la hoja carta */
+@media (max-width: 640px) {
+  .itd-pantalla .itd { padding: 0 16px 8px; }
+  .itd-pantalla .itd-pie-grid, .itd-pantalla .itd-cliente { grid-template-columns: 1fr; }
+  .itd-pantalla .itd-svc-cab { flex-wrap: wrap; }
+}
+@media print {
+  .itd { width: auto; padding: 0; }
+  .itd-svc, .itd-pie { break-inside: avoid; }
+  .itd-dia-t { break-after: avoid; }
+}

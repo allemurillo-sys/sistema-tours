@@ -17,6 +17,8 @@
   <link rel="stylesheet" href="movil.css?v=9">
   <link rel="stylesheet" href="notificaciones.css?v=1">
   <link rel="stylesheet" href="mapa.css?v=4">
+  <link rel="stylesheet" href="itinerario-doc.css?v=1">
+  <link rel="stylesheet" href="itinerarios.css?v=1">
 </head>
 <body class="panel">
 
@@ -56,6 +58,7 @@
           <div class="menu-desp" id="despReservas">
             <button type="button" class="menu-btn" data-vista="reservas" aria-current="page">Tablero de reservas</button>
             <button type="button" class="menu-btn" data-vista="mapa" id="btnMenuMapa" hidden>Mapa de propiedades</button>
+            <button type="button" class="menu-btn" data-vista="itinerarios" id="btnMenuItinerarios" hidden>Itinerarios</button>
           </div>
         </div>
         <button type="button" class="menu-btn" data-vista="calendario">Calendario</button>
@@ -114,6 +117,15 @@
         <div id="mapaContenido"></div>
       </div>
     </section>
+
+    <!-- Itinerarios manuales (Operaciones y Administración) -->
+    <section id="vistaItinerarios" class="vista" hidden>
+      <div class="catalogo">
+        <h1 class="vista-titulo">Itinerarios</h1>
+        <div id="itnContenido"></div>
+      </div>
+    </section>
+    <div id="itnModal" class="itn-fondo" hidden></div>
 
     <!-- Calendario -->
     <section id="vistaCalendario" class="vista" hidden>
@@ -247,6 +259,8 @@
   <script src="tarifario-servicios.js?v=4"></script>
   <script src="tarifario-catalogo.js?v=4"></script>
   <script src="reserva-manual.js?v=9"></script>
+<script src="itinerario-doc.js?v=1"></script>
+<script src="itinerarios.js?v=1"></script>
   <script src="caja.js?v=6"></script>
   <script src="chat.js?v=3"></script>
   <script src="notificaciones.js?v=1"></script>

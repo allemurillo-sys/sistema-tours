@@ -1,0 +1,126 @@
+/* =====================================================
+   ITINERARIOS (Reservas › Itinerarios) — pantalla del panel
+   ===================================================== */
+#vistaItinerarios .catalogo { max-width: 1280px; }
+.itn-barra { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.itn-barra .nota { margin: 0; }
+.itn-filtros { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
+.itn-filtros label { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; font-weight: 700; color: var(--gris); flex: 1 1 170px; }
+.itn-filtros .itn-f-buscar { flex: 2 1 260px; }
+.itn-filtros .check-linea { flex: 0 0 auto; flex-direction: row; align-items: center; padding-bottom: 10px; }
+.itn-tabla { background: var(--blanco); border-radius: 10px; min-width: 900px; }
+.itn-tabla th[scope="row"] { font-weight: 700; white-space: nowrap; }
+.itn-tabla .num { text-align: right; white-space: nowrap; }
+.itn-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.itn-acciones { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.itn-vacio { background: var(--blanco); border-radius: 10px; padding: 24px; color: var(--gris); }
+
+/* ---------- Editor ---------- */
+.itn-ed-cab { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; margin-bottom: 14px; }
+.itn-ed-titulo { margin: 4px 0 0; font-size: 1.5rem; }
+.itn-ed-titulo span { color: var(--gris); font-weight: 500; }
+.itn-ed-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.itn-ed { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.itn-ed-principal { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.itn-ed-lado { flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 12px; }
+.itn-card { background: var(--blanco); border: 1px solid var(--linea); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.itn-card h3 { margin: 0; font-size: 1.05rem; }
+.itn-card label, .itn-campo { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; font-weight: 700; color: #4B5A60; min-width: 0; }
+.itn-card input, .itn-card select, .itn-card textarea { font: inherit; font-size: .95rem; font-weight: 400; color: var(--pizarra); }
+.itn-card input:disabled { background: var(--fondo); color: var(--gris); }
+.itn-fila { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.itn-fila > * { flex: 1 1 180px; }
+.itn-fila .itn-ancho { flex: 2 1 300px; }
+.itn-fila .itn-chico, .itn-fila .itn-p { flex: 0 0 140px; }
+.itn-fila .itn-fecha { flex: 0 0 170px; }
+.itn-fila .itn-check { flex: 0 0 auto; flex-direction: row; align-items: center; align-self: flex-end; padding-bottom: 8px; font-weight: 500; }
+.itn-ayuda { font-size: .78rem; font-weight: 400; color: var(--gris); }
+.itn-aviso { color: #7A4B00; }
+.itn-aviso-rojo, .itn-error + .itn-ayuda { color: var(--rojo); }
+.itn-serv-cab { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: flex-end; }
+.itn-serv-cab h3 { margin: 0; font-size: 1.05rem; }
+.itn-serv-pie { display: flex; justify-content: flex-end; }
+#itnServicios { display: flex; flex-direction: column; gap: 14px; }
+.itn-serv { border-left: 5px solid var(--gris-col); }
+.itn-serv.itn-b-con { border-left-color: #1E6B43; }
+.itn-serv.itn-b-pro { border-left-color: var(--amarillo); }
+.itn-p-caja { display: flex; align-items: stretch; border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; background: #fff; }
+.itn-p-caja > span { padding: 0 10px; display: flex; align-items: center; background: var(--fondo); font-weight: 700; color: var(--pizarra); }
+.itn-p-caja input { border: 0; border-radius: 0; min-width: 0; width: 100%; letter-spacing: .08em; }
+.itn-p-caja.itn-error { border-color: var(--rojo); }
+.itn-seg { display: inline-flex; border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; background: #fff; align-self: flex-start; }
+.itn-seg button { font: inherit; font-size: .88rem; border: 0; background: #fff; color: var(--pizarra); padding: 8px 12px; min-height: 40px; cursor: pointer; }
+.itn-seg button + button { border-left: 1px solid var(--linea); }
+.itn-seg button.on { background: var(--pizarra); color: #fff; font-weight: 700; }
+.itn-seg button.on.est-confirmado { background: #DDF1E6; color: #1E6B43; }
+.itn-seg button.on.est-proceso { background: #FBF1D6; color: #7A4B00; }
+.itn-seg button.on.est-cotizado { background: #E6EBEF; color: #3A4A5C; }
+.itn-tag { display: inline-block; font-size: .72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--verde-suave); color: var(--verde-hondo); margin-left: 4px; }
+.itn-tag-mano { background: #FBF1D6; color: #7A4B00; }
+.itn-buscar { display: flex; flex-wrap: wrap; gap: 6px; }
+.itn-buscar input { flex: 1 1 160px; }
+.itn-buscar select { flex: 2 1 220px; min-width: 0; }
+.itn-campo .enlace { align-self: flex-start; font-weight: 400; font-size: .85rem; }
+.itn-personas { align-items: flex-end; }
+.itn-tipos { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; flex: 3 1 300px; }
+.itn-tipo { display: inline-flex; align-items: center; gap: 6px; }
+.itn-tipo .check-linea { margin: 0; flex-direction: row; align-items: center; font-weight: 500; }
+.itn-tipo input[type="number"] { width: 70px; }
+.itn-tarifa { background: var(--fondo); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.itn-tarifa-cab { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.itn-tarifa-opc { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.itn-tarifa .enlace { font-size: .85rem; }
+.itn-monto { display: flex; align-items: stretch; border: 1px solid var(--linea); border-radius: 8px; overflow: hidden; background: #fff; }
+.itn-monto > span { padding: 0 10px; display: flex; align-items: center; background: var(--fondo); color: var(--gris); }
+.itn-monto input { border: 0; border-radius: 0; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.itn-monto.itn-cambiado { border-color: var(--amarillo); }
+.itn-serv-pie2 { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; border-top: 1px solid var(--linea); padding-top: 10px; }
+.itn-serv-der { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.itn-subtotal { font-size: .95rem; }
+.itn-subtotal strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.itn-faltas { background: var(--rojo-suave); color: #7A2219; border-radius: 6px; padding: 8px 10px; font-size: .85rem; }
+.itn-res-l { display: flex; justify-content: space-between; gap: 10px; font-size: .95rem; }
+.itn-res-l strong { font-variant-numeric: tabular-nums; }
+.itn-res-totales { border-top: 1px solid var(--linea); padding-top: 10px; display: flex; flex-direction: column; gap: 4px; }
+.itn-saldo { background: #FBF1D6; color: #7A4B00; border-radius: 6px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+.itn-saldo span { font-size: .8rem; font-weight: 700; }
+.itn-saldo strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.itn-saldo.itn-sin-saldo { background: #DDF1E6; color: #1E6B43; }
+#itnResDin { display: flex; flex-direction: column; gap: 8px; }
+#itnResSaldo { display: flex; flex-direction: column; gap: 8px; }
+#itnBitCorta { display: flex; flex-direction: column; gap: 4px; }
+.itn-ed-lado > .nota { margin: 0; }
+
+/* ---------- Ventanas ---------- */
+.itn-fondo { position: fixed; inset: 0; z-index: 900; background: rgba(20, 30, 35, .45); display: flex; align-items: flex-start; justify-content: center; padding: 4vh 12px; overflow-y: auto; }
+.itn-modal { background: var(--blanco); border-radius: 12px; width: min(520px, 100%); padding: 20px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 16px 40px -18px rgba(0, 0, 0, .45); }
+.itn-modal.itn-ancho { width: min(880px, 100%); }
+.itn-modal h2 { margin: 0; font-size: 1.25rem; }
+.itn-modal h3 { margin: 0; font-size: 1rem; }
+.itn-modal p { margin: 0; }
+.itn-modal label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; font-weight: 700; color: #4B5A60; }
+.itn-modal-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.itn-modal-pie { display: flex; justify-content: flex-end; gap: 8px; }
+.itn-formato { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.itn-formato legend { font-size: .85rem; font-weight: 700; color: #4B5A60; margin-bottom: 6px; }
+.itn-opcion { flex-direction: row !important; align-items: flex-start; gap: 10px !important; border: 1px solid var(--linea); border-radius: 8px; padding: 10px 12px; cursor: pointer; font-weight: 400 !important; color: var(--pizarra) !important; }
+.itn-opcion input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--verde); }
+.itn-ancho-btn { width: 100%; }
+.itn-enlace { border-top: 1px solid var(--linea); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.itn-enlace .check-linea { flex-direction: row; align-items: center; font-weight: 500; }
+.itn-enlace-fila { display: flex; flex-wrap: wrap; gap: 8px; }
+.itn-enlace-fila input { flex: 1 1 100%; font-size: .85rem; }
+.itn-enlace-fila .btn { text-decoration: none; }
+.itn-alerta { background: var(--rojo-suave); color: #7A2219; border-radius: 6px; padding: 10px 12px; font-size: .9rem; }
+.itn-rojo { color: var(--rojo); }
+.btn.peligro-lleno { background: var(--rojo); border-color: var(--rojo); color: #fff; }
+.itn-bit { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow-y: auto; }
+.itn-bit li { display: flex; flex-direction: column; gap: 2px; padding: 9px 0; border-bottom: 1px solid var(--linea); font-size: .9rem; }
+.itn-previa { background: #E9EEEC; border-radius: 8px; padding: 16px 0; overflow-x: auto; }
+.itn-previa .itd { margin: 0 auto; box-shadow: 0 2px 10px rgba(0, 0, 0, .08); padding-top: 32px; padding-bottom: 32px; }
+
+@media (max-width: 760px) {
+  .itn-ed-lado { position: static; }
+  .itn-fila .itn-chico, .itn-fila .itn-p, .itn-fila .itn-fecha { flex: 1 1 140px; }
+}
+@media print { #vistaItinerarios { display: none !important; } }

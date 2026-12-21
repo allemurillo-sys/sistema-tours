@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Itinerario de servicios | The House of Tours</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Karla:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="itinerario-doc.css?v=1">
+  <style>
+    body { margin: 0; background: #E9EEEC; font-family: "Karla", "Segoe UI", system-ui, sans-serif; color: #23343D; }
+    .itp-barra { position: sticky; top: 0; z-index: 2; background: #23343D; color: #fff; padding: 10px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+    .itp-barra strong { font-size: 15px; }
+    .itp-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+    .itp-botones button { font: inherit; font-weight: 700; font-size: 14px; border-radius: 8px; padding: 9px 14px; min-height: 40px; cursor: pointer; border: 1px solid rgba(255,255,255,.5); background: transparent; color: #fff; }
+    .itp-botones button.prim { background: #5FAF84; border-color: #5FAF84; }
+    .itp-botones button:disabled { opacity: .6; cursor: wait; }
+    .itp-hoja { padding: 24px 12px 48px; display: flex; justify-content: center; }
+    .itp-hoja .itd { box-shadow: 0 2px 14px rgba(0,0,0,.1); padding-top: 32px; padding-bottom: 32px; border-radius: 4px; }
+    .itp-msg { max-width: 520px; margin: 15vh auto; background: #fff; border-radius: 12px; padding: 28px; text-align: center; }
+    .itp-msg h1 { font-family: "Bricolage Grotesque", sans-serif; margin: 0 0 8px; font-size: 24px; }
+    @media (max-width: 640px) { .itp-hoja { padding: 0 0 32px; } .itp-hoja .itd { border-radius: 0; box-shadow: none; padding-top: 20px; } }
+    @media print { body { background: #fff; } .itp-barra { display: none; } .itp-hoja { padding: 0; } .itp-hoja .itd { box-shadow: none; padding-top: 0; } }
+  </style>
+</head>
+<body>
+  <div id="itp"><p class="itp-msg">Cargando tu itinerario…</p></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js?v=16"></script>
+  <script src="itinerario-doc.js?v=1"></script>
+  <script>
+    // Página del cliente: solo lectura (número + token del enlace que le envió la empresa)
+    (async () => {
+      const raiz = document.getElementById("itp");
+      const q = new URLSearchParams(location.search);
+      const numero = q.get("n"), token = q.get("t");
+      const noDisponible = () => {
+        raiz.innerHTML = `<div class="itp-msg"><h1>Itinerario no disponible</h1><p>El enlace no es válido o ya no está activo. Escríbenos y con gusto te enviamos uno nuevo.</p></div>`;
+      };
+      if (!numero || !/^[0-9a-f-]{36}$/i.test(token || "")) return noDisponible();
+      try {
+        const db = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, { auth: { persistSession: false } });
+        const { data, error } = await db.rpc("ver_itinerario", { p_numero: numero, p_token: token });
+        if (error || !data) return noDisponible();
+        document.title = `Itinerario ${data.numero} | The House of Tours`;
+        raiz.innerHTML = `
+          <div class="itp-barra">
+            <strong>Itinerario ${itdEsc(data.numero)}</strong>
+            <div class="itp-botones">
+              <button type="button" class="prim" data-f="pdf">Descargar PDF</button>
+              <button type="button" data-f="jpg">Descargar imagen</button>
+              <button type="button" data-f="imprimir">Imprimir</button>
+            </div>
+          </div>
+          <div class="itp-hoja itd-pantalla">${itdHTML(data)}</div>`;
+        raiz.querySelector(".itp-botones").addEventListener("click", async (e) => {
+          const b = e.target.closest("button[data-f]");
+          if (!b) return;
+          if (b.dataset.f === "imprimir") return window.print();
+          const texto = b.textContent;
+          b.disabled = true; b.textContent = "Preparando…";
+          try { await itdExportar(data, b.dataset.f); }
+          catch (err) { console.error(err); alert("No se pudo generar el archivo. Intenta de nuevo o usa Imprimir."); }
+          finally { b.disabled = false; b.textContent = texto; }
+        });
+      } catch (err) {
+        console.error(err);
+        noDisponible();
+      }
+    })();
+  </script>
+</body>
+</html>

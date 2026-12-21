@@ -1,0 +1,947 @@
+// =====================================================
+// ITINERARIOS MANUALES (Reservas › Itinerarios)
+// Documento "Itinerario de servicios" que el usuario arma para el cliente mientras
+// THOT no es el sistema de reservas. Toma servicios, proveedores y tarifas del
+// Tarifario final y la lista de Propiedades, pero NO los cambia: lo escrito a mano
+// (servicio, proveedor, propiedad, precios) se queda solo en el itinerario.
+// Lo ven, editan y eliminan (con justificación) Operaciones y Administración
+// (permiso «itinerarios»). Cada cambio queda en la bitácora (lo arma la base de datos).
+// Usa utilidades de panel.js y el documento de itinerario-doc.js.
+// =====================================================
+
+VISTAS.itinerarios = "vistaItinerarios";
+const itn = {
+  lista: [],
+  filtro: { q: "", estado: "", usuario: "", desde: "" },
+  verEliminados: false,
+  ed: null,          // itinerario en edición
+  sucio: false,
+  sec: 0,
+  tarifas: new Map() // "servicio|fecha" → precios TC en dólares por tipo de persona
+};
+const itnPuede = () => app.yo?.rol === "administrador" || app.permisos?.has("itinerarios");
+const itnAdmin = () => app.yo?.rol === "administrador";
+const ITN_ESTADOS = [["cotizado", "Cotizado"], ["proceso", "Proceso"], ["confirmado", "Confirmado"]];
+const ITN_TIPOS = [
+  ["ninos", "precio_nino", "Niños", "Niño"],
+  ["estudiantes", "precio_estudiante", "Estudiantes", "Estudiante"],
+  ["senior", "precio_senior", "Senior", "Senior"]
+];
+const ITN_CATEGORIA = { 1: "precio_adulto", 2: "precio_nino", 3: "precio_estudiante", 4: "precio_senior" };
+const itnHoy = () => aTexto(new Date());
+const itnNum = (v) => Math.max(0, Number(String(v ?? "").replace(",", ".")) || 0);
+const itnEnt = (v) => Math.max(0, parseInt(v, 10) || 0);
+const itnFechaCorta = (f) => (f ? fecha(f, { day: "2-digit", month: "short", year: "numeric" }) : "—");
+
+function itnRevisarAcceso() {
+  $("btnMenuItinerarios").hidden = !itnPuede();
+  if (!itnPuede() && !$("vistaItinerarios").hidden) mostrarVista("reservas");
+}
+new MutationObserver(itnRevisarAcceso).observe($("usuarioNombre"), { childList: true, characterData: true, subtree: true });
+itnRevisarAcceso();
+
+document.addEventListener("vista-abierta", (e) => {
+  if (e.detail !== "itinerarios") return;
+  if (!itnPuede()) return mostrarVista("reservas");
+  if (!itn.ed) itnAbrirLista();
+});
+document.addEventListener("datos-actualizados", () => {
+  if (!$("vistaItinerarios").hidden && !itn.ed && $("itnModal").hidden) itnAbrirLista();
+});
+window.addEventListener("beforeunload", (e) => { if (itn.ed && itn.sucio) { e.preventDefault(); e.returnValue = ""; } });
+
+// =====================================================
+// LISTA
+// =====================================================
+async function itnCargarLista() {
+  let q = db.from("itinerarios")
+    .select("id, numero, cliente, propiedad_id, propiedad_texto, fecha_inicio, creado_por, creado_en, actualizado_por, actualizado_en, eliminado_en, eliminado_motivo, enlace_activo, prepago_usd, prepago_crc, itinerario_servicios(estado, moneda, subtotal, orden_p)")
+    .order("fecha_inicio", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).limit(500);
+  if (!itn.verEliminados) q = q.is("eliminado_en", null);
+  const { data, error } = await q;
+  if (error) { fallo(error, "No se pudieron cargar los itinerarios."); return false; }
+  itn.lista = data || [];
+  return true;
+}
+
+async function itnAbrirLista() {
+  itn.ed = null; itn.sucio = false;
+  if (!(await itnCargarLista())) return;
+  itnPintarLista();
+}
+
+const itnPropiedad = (x) => x.propiedad_id ? (app.propiedades.find((p) => p.id === x.propiedad_id)?.nombre ?? "") : (x.propiedad_texto ? `Otro: ${x.propiedad_texto}` : "—");
+
+function itnTotalesFila(x) {
+  const t = { USD: 0, CRC: 0, cot: 0, pro: 0, con: 0 };
+  (x.itinerario_servicios || []).forEach((s) => {
+    t[s.moneda === "CRC" ? "CRC" : "USD"] += Number(s.subtotal) || 0;
+    t[s.estado === "confirmado" ? "con" : s.estado === "proceso" ? "pro" : "cot"]++;
+  });
+  return t;
+}
+
+function itnFiltrada() {
+  const f = itn.filtro;
+  const q = normTar(f.q).trim();
+  return itn.lista.filter((x) => {
+    if (q) {
+      const texto = normTar(`${x.numero} ${x.cliente} ${itnPropiedad(x)} ${(x.itinerario_servicios || []).map((s) => s.orden_p).join(" ")}`);
+      if (!texto.includes(q)) return false;
+    }
+    if (f.usuario && x.creado_por !== f.usuario) return false;
+    if (f.desde && !(x.fecha_inicio >= f.desde)) return false;
+    if (f.estado) {
+      const t = itnTotalesFila(x);
+      if (f.estado === "cotizado" && !t.cot) return false;
+      if (f.estado === "proceso" && !t.pro) return false;
+      if (f.estado === "confirmado" && (t.cot || t.pro || !t.con)) return false;
+    }
+    return true;
+  });
+}
+
+function itnPintarLista() {
+  const usuarios = [...new Set(itn.lista.map((x) => x.creado_por))].map((id) => ({ id, n: nombrePerfil(id) || "—" })).sort((a, b) => a.n.localeCompare(b.n));
+  const f = itn.filtro;
+  const filas = itnFiltrada();
+  $("itnContenido").innerHTML = `
+    <div class="itn-barra">
+      <p class="nota">Documentos para el cliente. La fecha de cada itinerario es la de su primer servicio.</p>
+      <button type="button" class="btn primario" data-itn="nuevo">+ Nuevo itinerario</button>
+    </div>
+    <div class="itn-filtros">
+      <label class="itn-f-buscar">Buscar<input type="search" data-itn-f="q" value="${escapar(f.q)}" placeholder="Cliente, propiedad, IT-… o P…"></label>
+      <label>Estado de servicios<select data-itn-f="estado">
+        <option value="">Todos</option>
+        <option value="cotizado" ${f.estado === "cotizado" ? "selected" : ""}>Con cotizados</option>
+        <option value="proceso" ${f.estado === "proceso" ? "selected" : ""}>Con proceso</option>
+        <option value="confirmado" ${f.estado === "confirmado" ? "selected" : ""}>Todo confirmado</option>
+      </select></label>
+      <label>Creado por<select data-itn-f="usuario"><option value="">Todos los usuarios</option>${usuarios.map((u) => `<option value="${u.id}" ${f.usuario === u.id ? "selected" : ""}>${escapar(u.n)}</option>`).join("")}</select></label>
+      <label>Primer servicio desde<input type="date" data-itn-f="desde" value="${escapar(f.desde)}"></label>
+      ${itnAdmin() ? `<label class="check-linea chico"><input type="checkbox" data-itn-f="eliminados" ${itn.verEliminados ? "checked" : ""}> Ver eliminados</label>` : ""}
+    </div>
+    ${filas.length ? `
+    <div class="tabla-scroll">
+      <table class="tabla itn-tabla">
+        <thead><tr>
+          <th scope="col">Itinerario</th><th scope="col">Cliente</th><th scope="col">Propiedad</th><th scope="col">Primer servicio</th>
+          <th scope="col">Servicios</th><th scope="col" class="num">Total</th><th scope="col">Modificado</th><th scope="col">Acciones</th>
+        </tr></thead>
+        <tbody>${filas.map((x) => {
+          const t = itnTotalesFila(x);
+          const chips = [t.con ? `<span class="itd-chip itd-con">${t.con} Conf.</span>` : "", t.pro ? `<span class="itd-chip itd-pro">${t.pro} Proc.</span>` : "", t.cot ? `<span class="itd-chip itd-cot">${t.cot} Cot.</span>` : ""].join("");
+          const total = `${t.USD || !t.CRC ? `<strong>${itdUSD(t.USD)}</strong>` : ""}${t.CRC ? `<div class="${t.USD ? "nota" : ""}">${t.USD ? "+ " : ""}${itdCRC(t.CRC)}</div>` : ""}`;
+          const elim = !!x.eliminado_en;
+          return `<tr class="${elim ? "inactivo" : ""}" data-id="${x.id}">
+            <th scope="row">${escapar(x.numero)}${x.enlace_activo ? ` <span class="etiqueta" title="El cliente tiene un enlace activo">Enlace</span>` : ""}${elim ? `<div class="nota">Eliminado: ${escapar(x.eliminado_motivo || "")}</div>` : ""}</th>
+            <td>${escapar(x.cliente)}</td>
+            <td>${escapar(itnPropiedad(x))}</td>
+            <td>${itnFechaCorta(x.fecha_inicio)}</td>
+            <td><div class="itn-chips">${chips}</div></td>
+            <td class="num">${total}</td>
+            <td>${fechaHora(x.actualizado_en)}<div class="nota">${escapar(nombrePerfil(x.actualizado_por || x.creado_por))}</div></td>
+            <td><div class="itn-acciones">
+              <button type="button" class="enlace" data-itn="ver">Ver</button>
+              ${elim ? `<button type="button" class="enlace" data-itn="bitacora">Bitácora</button>` : `
+              <button type="button" class="enlace" data-itn="editar">Editar</button>
+              <button type="button" class="enlace" data-itn="compartir">Descargar / Enlace</button>
+              <button type="button" class="enlace peligro" data-itn="eliminar">Eliminar</button>`}
+            </div></td>
+          </tr>`;
+        }).join("")}</tbody>
+      </table>
+    </div>` : `<p class="itn-vacio">${itn.lista.length ? "Ningún itinerario coincide con la búsqueda." : "Todavía no hay itinerarios. Crea el primero con «+ Nuevo itinerario»."}</p>`}`;
+}
+
+// =====================================================
+// EDITOR
+// =====================================================
+function itnServVacio(base) {
+  return {
+    k: ++itn.sec, id: null, orden: "", fecha: base?.fecha || "", hora: "", estado: "cotizado",
+    servicio_id: null, servicio_nombre: "", manual: false, buscar: "",
+    operador_nombre: "", operador_manual: false,
+    tarifa_modo: "persona", moneda: "USD",
+    adultos: base?.adultos ?? 2, ninos: base?.ninos ?? null, estudiantes: base?.estudiantes ?? null, senior: base?.senior ?? null,
+    precio_adulto: 0, precio_nino: 0, precio_estudiante: 0, precio_senior: 0, precio_servicio: 0,
+    transporte: false, pickup_lugar: "", pickup_hora: "", dropoff_lugar: "", notas: "", notaAbierta: false,
+    tar: null, editados: new Set(), fechaGuardada: null, pLibre: null
+  };
+}
+
+function itnDesdeBD(x, servicios) {
+  return {
+    id: x.id, numero: x.numero, creado_en: x.creado_en, creado_por: x.creado_por,
+    cliente: x.cliente, propiedad_id: x.propiedad_id, propiedad_texto: x.propiedad_texto || "",
+    propOtra: !x.propiedad_id && !!x.propiedad_texto,
+    prepago_usd: Number(x.prepago_usd) || 0, prepago_crc: Number(x.prepago_crc) || 0,
+    inicioGuardado: x.fecha_inicio, enlace_activo: x.enlace_activo,
+    servicios: servicios.map((s) => ({
+      ...itnServVacio(),
+      id: s.id, orden: s.orden_p.slice(1), fecha: s.fecha, hora: hora(s.hora), estado: s.estado,
+      servicio_id: s.servicio_id, servicio_nombre: s.servicio_nombre, manual: !s.servicio_id,
+      operador_nombre: s.operador_nombre || "", operador_manual: !!s.operador_manual,
+      tarifa_modo: s.tarifa_modo, moneda: s.moneda,
+      adultos: s.adultos, ninos: s.ninos, estudiantes: s.estudiantes, senior: s.senior,
+      precio_adulto: Number(s.precio_adulto), precio_nino: Number(s.precio_nino), precio_estudiante: Number(s.precio_estudiante),
+      precio_senior: Number(s.precio_senior), precio_servicio: Number(s.precio_servicio),
+      transporte: s.transporte, pickup_lugar: s.pickup_lugar || "", pickup_hora: hora(s.pickup_hora), dropoff_lugar: s.dropoff_lugar || "",
+      notas: s.notas || "", notaAbierta: !!s.notas, fechaGuardada: s.fecha,
+      editados: new Set(["precio_adulto", "precio_nino", "precio_estudiante", "precio_senior", "precio_servicio"])  // lo guardado no se pisa
+    }))
+  };
+}
+
+async function itnNuevo() {
+  itn.ed = {
+    id: null, numero: null, creado_en: new Date().toISOString(), creado_por: app.yo?.id,
+    cliente: "", propiedad_id: null, propiedad_texto: "", propOtra: false,
+    prepago_usd: 0, prepago_crc: 0, inicioGuardado: null, enlace_activo: false,
+    servicios: [itnServVacio({ fecha: itnHoy() })]
+  };
+  itn.sucio = false;
+  itnPintarEditor();
+}
+
+async function itnEditar(id) {
+  const [a, b] = await Promise.all([
+    db.from("itinerarios").select("*").eq("id", id).single(),
+    db.from("itinerario_servicios").select("*").eq("itinerario_id", id).order("fecha").order("hora", { nullsFirst: false }).order("orden_p")
+  ]);
+  if (a.error || b.error) return fallo(a.error || b.error, "No se pudo abrir el itinerario.");
+  if (a.data.eliminado_en) return avisar("Ese itinerario fue eliminado.", "error");
+  itn.ed = itnDesdeBD(a.data, b.data || []);
+  itn.sucio = false;
+  await itnCargarTarifas(itn.ed.servicios);
+  itn.ed.servicios.forEach((s) => itnAplicarTarifa(s));
+  itnPintarEditor();
+}
+
+const itnServ = (k) => itn.ed?.servicios.find((s) => s.k === Number(k));
+const itnOrdenar = () => itn.ed.servicios.sort((a, b) =>
+  (a.fecha || "9999").localeCompare(b.fecha || "9999") || (a.hora || "99").localeCompare(b.hora || "99") || a.k - b.k);
+
+// ---------- Tarifario ----------
+// Servicios del Tarifario final agrupados por nombre (un mismo servicio puede tener varios proveedores)
+function itnCatalogo() {
+  const m = new Map();
+  (app.opcionesTarifario || []).filter((o) => o.servicio_id).forEach((o) => {
+    if (!m.has(o.nombre)) m.set(o.nombre, []);
+    m.get(o.nombre).push(o);
+  });
+  return [...m.entries()].map(([nombre, ops]) => ({ nombre, ops: ops.sort((a, b) => a.operador.localeCompare(b.operador)) }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+async function itnCargarTarifas(lista) {
+  const faltan = new Map();
+  lista.forEach((s) => {
+    if (!s.servicio_id || !s.fecha) return;
+    const k = `${s.servicio_id}|${s.fecha}`;
+    if (!itn.tarifas.has(k)) faltan.set(k, { servicio_id: Number(s.servicio_id), fecha: s.fecha });
+  });
+  if (!faltan.size) return;
+  const { data, error } = await db.rpc("tarifas_actividades", { p_items: [...faltan.values()] });
+  if (error) { console.error("Tarifas:", error); return; }
+  (data || []).forEach((t) => {
+    const r = { precio_adulto: null, precio_nino: null, precio_estudiante: null, precio_senior: null, precio_servicio: null };
+    (t.precios || []).forEach((p) => {
+      if (p.tc == null) return;
+      const campo = ITN_CATEGORIA[p.categoria_id];
+      if (campo) { if (r[campo] == null) r[campo] = Number(p.tc); }
+      else if (r.precio_servicio == null) r.precio_servicio = Number(p.tc);   // transporte / tipo de servicio: por servicio
+    });
+    itn.tarifas.set(`${t.servicio_id}|${t.fecha}`, Object.values(r).some((v) => v != null) ? r : null);
+  });
+}
+
+// Pone las tarifas TC del Tarifario en los precios que el usuario no ha cambiado (solo en dólares)
+function itnAplicarTarifa(s, forzar = false) {
+  s.tar = s.servicio_id && s.fecha ? itn.tarifas.get(`${s.servicio_id}|${s.fecha}`) ?? null : null;
+  if (!s.tar || s.moneda !== "USD") return;
+  if (!s.id && !s.editados.size && s.tar.precio_adulto == null && s.tar.precio_servicio != null) s.tarifa_modo = "servicio";
+  Object.keys(s.tar).forEach((campo) => {
+    if (s.tar[campo] == null) return;
+    if (forzar || !s.editados.has(campo)) { s[campo] = s.tar[campo]; if (forzar) s.editados.delete(campo); }
+  });
+}
+
+// ---------- Cálculos ----------
+function itnSubtotal(s) {
+  if (s.tarifa_modo === "servicio") return itnNum(s.precio_servicio);
+  return Math.round((itnEnt(s.adultos) * itnNum(s.precio_adulto) + itnEnt(s.ninos) * itnNum(s.precio_nino)
+    + itnEnt(s.estudiantes) * itnNum(s.precio_estudiante) + itnEnt(s.senior) * itnNum(s.precio_senior)) * 100) / 100;
+}
+function itnTotales() {
+  const t = { USD: 0, CRC: 0, con: 0, pro: 0, cot: 0 };
+  itn.ed.servicios.forEach((s) => {
+    t[s.moneda] += itnSubtotal(s);
+    t[s.estado === "confirmado" ? "con" : s.estado === "proceso" ? "pro" : "cot"]++;
+  });
+  t.saldoUSD = Math.max(0, Math.round((t.USD - itnNum(itn.ed.prepago_usd)) * 100) / 100);
+  t.saldoCRC = Math.max(0, Math.round((t.CRC - itnNum(itn.ed.prepago_crc)) * 100) / 100);
+  return t;
+}
+
+// Problemas que impiden guardar (por servicio y generales)
+function itnProblemas(s) {
+  const f = [];
+  const ed = itn.ed;
+  if (!/^\d{5}$/.test(s.orden)) f.push("Nº de orden: P + 5 números");
+  else if (ed.servicios.some((x) => x !== s && x.orden === s.orden)) f.push("Nº de orden repetido en este itinerario");
+  else if (s.pLibre === false) f.push("Nº de orden ya usado en otro itinerario");
+  if (!s.fecha) f.push("la fecha");
+  else if (!s.id || s.fecha !== s.fechaGuardada) {
+    if (s.fecha < itnHoy()) f.push("la fecha no puede ser anterior a hoy");
+    else if (!s.id && ed.inicioGuardado && s.fecha < ed.inicioGuardado) f.push(`la fecha no puede ser anterior al primer servicio (${itnFechaCorta(ed.inicioGuardado)})`);
+  }
+  if (!s.servicio_nombre.trim()) f.push("el servicio");
+  if (itnEnt(s.adultos) + itnEnt(s.ninos) + itnEnt(s.estudiantes) + itnEnt(s.senior) === 0) f.push("las personas");
+  return f;
+}
+function itnProblemasGenerales() {
+  const f = [];
+  if (!itn.ed.cliente.trim()) f.push("Nombre del cliente");
+  if (!itn.ed.propiedad_id && !itn.ed.propiedad_texto.trim()) f.push("Propiedad donde se hospeda");
+  if (!itn.ed.servicios.length) f.push("Agrega al menos un servicio");
+  return f;
+}
+
+// ---------- Pintar ----------
+function itnPintarEditor() {
+  const ed = itn.ed;
+  const creador = nombrePerfil(ed.creado_por) || app.yo?.nombre || "";
+  const props = (app.propiedades || []).filter((p) => p.activa !== false || p.id === ed.propiedad_id);
+  $("itnContenido").innerHTML = `
+    <div class="itn-ed-cab">
+      <div>
+        <button type="button" class="enlace" data-itn="volver">← Itinerarios</button>
+        <h2 class="itn-ed-titulo">${ed.id ? `Editar itinerario <span>${escapar(ed.numero)}</span>` : "Nuevo itinerario"}</h2>
+      </div>
+      <div class="itn-ed-botones">
+        <button type="button" class="btn" data-itn="vista">Vista previa</button>
+        ${ed.id ? `<button type="button" class="btn" data-itn="compartir">Descargar / Enlace</button>` : ""}
+        <button type="button" class="btn primario" data-itn="guardar">Guardar</button>
+      </div>
+    </div>
+    <div class="itn-ed">
+      <div class="itn-ed-principal">
+        <section class="itn-card">
+          <h3>Encabezado</h3>
+          <div class="itn-fila">
+            <label>Fecha de creación<input value="${escapar(itdFechaCreacion(ed.creado_en))}" disabled><span class="itn-ayuda">Automática, no se puede editar</span></label>
+            <label>Nombre del cliente<input data-itn-c="cliente" value="${escapar(ed.cliente)}" maxlength="120" autocomplete="off"></label>
+            <label>Propiedad donde se hospeda
+              <select data-itn-c="propiedad">
+                <option value="">Elige la propiedad</option>
+                ${props.map((p) => `<option value="${p.id}" ${!ed.propOtra && ed.propiedad_id === p.id ? "selected" : ""}>${escapar(p.nombre)}</option>`).join("")}
+                <option value="otra" ${ed.propOtra ? "selected" : ""}>Otra (escribirla)</option>
+              </select>
+              ${ed.propOtra ? `<input data-itn-c="propiedad_texto" value="${escapar(ed.propiedad_texto)}" maxlength="120" placeholder="Nombre de la propiedad u hotel" aria-label="Propiedad escrita a mano"><span class="itn-ayuda">Se usa solo en este itinerario; no se agrega a la lista de propiedades</span>` : ""}
+            </label>
+          </div>
+        </section>
+        <div class="itn-serv-cab">
+          <div><h3>Servicios (<span id="itnCuenta">${ed.servicios.length}</span>)</h3><span class="itn-ayuda">Se ordenan solos por fecha y hora</span></div>
+          <button type="button" class="btn" data-itn="agregar">+ Agregar servicio</button>
+        </div>
+        <div id="itnServicios">${ed.servicios.map(itnHtmlServ).join("")}</div>
+        ${ed.servicios.length > 1 ? `<div class="itn-serv-pie"><button type="button" class="btn" data-itn="agregar">+ Agregar servicio</button></div>` : ""}
+      </div>
+      <aside class="itn-ed-lado">
+        <section class="itn-card" id="itnResumen"></section>
+        ${ed.id ? `<section class="itn-card"><h3>Bitácora</h3><div id="itnBitCorta" class="nota">Cargando…</div><button type="button" class="enlace" data-itn="bitacora">Ver bitácora completa</button></section>` : ""}
+        <p class="nota">Nada de este itinerario cambia el Tarifario, la lista de propiedades ni las reservas del sistema.</p>
+        <p class="nota">Elaborado por: <strong>${escapar(creador)}</strong></p>
+      </aside>
+    </div>`;
+  itnPintarResumen();
+  if (ed.id) itnBitacoraCorta();
+}
+
+function itnOpcionesServicio(s) {
+  const q = normTar(s.buscar).trim();
+  const cat = itnCatalogo().filter((c) => !q || normTar(`${c.nombre} ${c.ops.map((o) => o.operador).join(" ")}`).includes(q));
+  const sel = s.manual ? "" : s.servicio_nombre;
+  const vig = (c) => c.ops.some((o) => o.hasta >= itnHoy());
+  const op = (c) => `<option value="${escapar(c.nombre)}" ${c.nombre === sel ? "selected" : ""}>${escapar(c.nombre)}${c.ops.length > 1 ? ` (${c.ops.length} proveedores)` : ` · ${escapar(c.ops[0].operador)}`}</option>`;
+  const actualFuera = sel && !itnCatalogo().some((c) => c.nombre === sel);
+  return `<option value="">Elige el servicio</option>
+    ${actualFuera ? `<option value="${escapar(sel)}" selected>${escapar(sel)} (ya no está en el Tarifario)</option>` : ""}
+    ${cat.filter(vig).map(op).join("")}
+    ${cat.some((c) => !vig(c)) ? `<optgroup label="Sin tarifa vigente">${cat.filter((c) => !vig(c)).map(op).join("")}</optgroup>` : ""}
+    ${!cat.length && q ? `<option disabled>Ninguno coincide con “${escapar(s.buscar)}”</option>` : ""}`;
+}
+
+function itnHtmlServ(s) {
+  const probs = itnProblemas(s);
+  const cat = !s.manual && s.servicio_nombre ? itnCatalogo().find((c) => c.nombre === s.servicio_nombre) : null;
+  const variosProv = cat && cat.ops.length > 1;
+  const seg = (campo, val, opciones, etiqueta) => `<span class="itn-seg" role="group" aria-label="${etiqueta}">${opciones.map(([v, t]) =>
+    `<button type="button" class="${val === v ? "on" : ""} ${campo === "estado" ? "est-" + v : ""}" data-itn-seg="${campo}" data-v="${v}" aria-pressed="${val === v}">${val === v && campo === "estado" ? "✓ " : ""}${t}</button>`).join("")}</span>`;
+  const sim = s.moneda === "CRC" ? "₡" : "$";
+  const precio = (campo, nombre, n) => {
+    const ref = s.tar && s.moneda === "USD" && s.tar[campo] != null ? Number(s.tar[campo]) : null;
+    const cambiado = ref != null && Math.abs(itnNum(s[campo]) - ref) > 0.004;
+    return `<label>${nombre}${n != null ? ` (× ${n})` : ""}
+      <span class="itn-monto ${cambiado ? "itn-cambiado" : ""}"><span>${sim}</span><input inputmode="decimal" data-itn-s="${campo}" value="${s[campo] || s[campo] === 0 ? s[campo] : ""}" aria-label="Precio ${nombre}"></span>
+      ${ref != null ? `<span class="itn-ayuda ${cambiado ? "itn-aviso" : ""}">${cambiado ? "Cambiado · " : ""}Tarifario TC: ${itdUSD(ref)}${cambiado ? " (no se modifica)" : ""}</span>` : ""}
+    </label>`;
+  };
+  const tipos = ITN_TIPOS.map(([k, , nom]) => `
+    <span class="itn-tipo">
+      <label class="check-linea chico"><input type="checkbox" data-itn-tipo="${k}" ${s[k] != null ? "checked" : ""}> ${nom}</label>
+      ${s[k] != null ? `<input type="number" min="0" max="99" data-itn-s="${k}" value="${s[k]}" aria-label="Cantidad de ${nom.toLowerCase()}">` : ""}
+    </span>`).join("");
+  const precios = s.tarifa_modo === "servicio"
+    ? `<div class="itn-fila">${precio("precio_servicio", "Monto del servicio", null)}</div>`
+    : `<div class="itn-fila">${precio("precio_adulto", "Adulto", itnEnt(s.adultos))}${ITN_TIPOS.filter(([k]) => s[k] != null).map(([k, pk, , uno]) => precio(pk, uno, itnEnt(s[k]))).join("")}</div>`;
+  const hayRef = s.tar && s.moneda === "USD";
+  const estadoClase = s.estado === "confirmado" ? "itn-b-con" : s.estado === "proceso" ? "itn-b-pro" : "itn-b-cot";
+  return `
+  <section class="itn-card itn-serv ${estadoClase}" data-k="${s.k}">
+    <div class="itn-fila itn-fila-cab">
+      <label class="itn-p">Nº de orden
+        <span class="itn-p-caja ${s.orden && (probs.some((p) => p.startsWith("Nº")) ) ? "itn-error" : ""}"><span>P</span><input inputmode="numeric" maxlength="5" data-itn-s="orden" value="${escapar(s.orden)}" placeholder="00000" aria-label="Número de orden, 5 números"></span>
+        <span class="itn-ayuda" data-itn-pmsg>${s.pLibre === true ? "✓ Disponible" : ""}</span>
+      </label>
+      <label class="itn-fecha">Fecha del servicio<input type="date" data-itn-s="fecha" value="${escapar(s.fecha)}" min="${s.id && s.fecha === s.fechaGuardada ? "" : (itn.ed.inicioGuardado && !s.id && itn.ed.inicioGuardado > itnHoy() ? itn.ed.inicioGuardado : itnHoy())}"></label>
+      <div class="itn-campo">Estado ${seg("estado", s.estado, ITN_ESTADOS, "Estado del servicio")}</div>
+    </div>
+    <div class="itn-fila">
+      <div class="itn-campo itn-ancho">
+        <span>Servicio ${s.manual ? `<span class="itn-tag itn-tag-mano">Escrito a mano · no se guarda en el Tarifario</span>` : s.servicio_nombre ? `<span class="itn-tag">Del Tarifario</span>` : ""}</span>
+        ${s.manual
+          ? `<input data-itn-s="servicio_nombre" value="${escapar(s.servicio_nombre)}" maxlength="150" placeholder="Nombre del servicio" aria-label="Servicio escrito a mano">
+             <button type="button" class="enlace" data-itn-acc="del-tarifario">Elegir del Tarifario</button>`
+          : `<div class="itn-buscar"><input type="search" data-itn-s="buscar" value="${escapar(s.buscar)}" placeholder="Buscar servicio o proveedor…" aria-label="Buscar servicio"><select data-itn-sel="servicio" aria-label="Servicio del Tarifario">${itnOpcionesServicio(s)}</select></div>
+             <button type="button" class="enlace" data-itn-acc="a-mano">No está en el Tarifario: escribirlo a mano</button>`}
+      </div>
+      <div class="itn-campo">
+        <span>Proveedor ${s.operador_manual ? `<span class="itn-tag itn-tag-mano">Escrito a mano</span>` : ""}</span>
+        ${variosProv && !s.operador_manual
+          ? `<select data-itn-sel="proveedor">${cat.ops.map((o) => `<option value="${o.servicio_id}" ${o.servicio_id === s.servicio_id ? "selected" : ""}>${escapar(o.operador)}</option>`).join("")}<option value="otro">Otro (escribirlo)</option></select><span class="itn-ayuda">${cat.ops.length} proveedores ofrecen este servicio</span>`
+          : `<input data-itn-s="operador_nombre" value="${escapar(s.operador_nombre)}" maxlength="120" placeholder="${s.manual ? "Proveedor (opcional)" : ""}" ${!s.manual && !s.operador_manual && s.servicio_nombre ? "readonly" : ""} aria-label="Proveedor">
+             ${!s.manual && s.servicio_nombre ? (s.operador_manual ? `<button type="button" class="enlace" data-itn-acc="prov-tarifario">Usar el del Tarifario</button>` : `<button type="button" class="enlace" data-itn-acc="prov-mano">Otro proveedor (escribirlo)</button>`) : ""}`}
+      </div>
+    </div>
+    <div class="itn-fila itn-personas">
+      <label class="itn-chico">Adultos<input type="number" min="0" max="99" data-itn-s="adultos" value="${itnEnt(s.adultos)}"></label>
+      <div class="itn-tipos">${tipos}</div>
+    </div>
+    <div class="itn-tarifa">
+      <div class="itn-tarifa-cab">
+        <div class="itn-tarifa-opc"><strong>Tarifa</strong>
+          ${seg("tarifa_modo", s.tarifa_modo, [["persona", "Por persona"], ["servicio", "Por servicio"]], "Tipo de tarifa")}
+          ${seg("moneda", s.moneda, [["USD", "USD"], ["CRC", "CRC"]], "Moneda")}
+        </div>
+        ${hayRef ? `<button type="button" class="enlace" data-itn-acc="restablecer">↺ Volver a la tarifa del Tarifario</button>` : s.servicio_id && s.fecha && !s.manual ? `<span class="itn-ayuda">${s.moneda === "CRC" ? "Las tarifas del Tarifario están en dólares; escribe el precio en colones." : "Sin tarifa en el Tarifario para esa fecha: escribe el precio."}</span>` : ""}
+      </div>
+      ${precios}
+    </div>
+    <div class="itn-fila itn-transp">
+      <label class="itn-chico">Hora del servicio<input type="time" data-itn-s="hora" value="${escapar(s.hora)}"></label>
+      <label class="check-linea chico itn-check"><input type="checkbox" data-itn-chk="transporte" ${s.transporte ? "checked" : ""}> Lleva transporte (pick up / drop off)</label>
+      ${s.transporte ? `
+        <label>Pick up · lugar<input data-itn-s="pickup_lugar" value="${escapar(s.pickup_lugar)}" maxlength="150" placeholder="${escapar(itnLugarCliente())}"></label>
+        <label class="itn-chico">Hora de pick up<input type="time" data-itn-s="pickup_hora" value="${escapar(s.pickup_hora)}"></label>
+        <label>Drop off<input data-itn-s="dropoff_lugar" value="${escapar(s.dropoff_lugar)}" maxlength="150" placeholder="${escapar(itnLugarCliente())}"></label>` : ""}
+    </div>
+    ${s.notaAbierta ? `<label>Notas<textarea rows="2" data-itn-s="notas" maxlength="600">${escapar(s.notas)}</textarea></label>` : ""}
+    <div class="itn-serv-pie2">
+      <div>${s.notaAbierta ? `<button type="button" class="enlace" data-itn-acc="quitar-nota">Quitar nota</button>` : `<button type="button" class="enlace" data-itn-acc="nota">+ Agregar nota</button>`}</div>
+      <div class="itn-serv-der">
+        <button type="button" class="enlace" data-itn-acc="duplicar">Duplicar</button>
+        <button type="button" class="enlace peligro" data-itn-acc="quitar">Quitar</button>
+        <span class="itn-subtotal">Subtotal <strong data-itn-sub>${itdMonto(s.moneda, itnSubtotal(s))}</strong></span>
+      </div>
+    </div>
+    <div class="itn-faltas" data-itn-faltas ${probs.length ? "" : "hidden"}>Revisa: ${escapar(probs.join(" · "))}</div>
+  </section>`;
+}
+
+function itnLugarCliente() {
+  const ed = itn.ed;
+  return ed.propiedad_id ? (app.propiedades.find((p) => p.id === ed.propiedad_id)?.nombre ?? "") : ed.propiedad_texto;
+}
+
+function itnPintarResumen() {
+  const ed = itn.ed;
+  const caja = $("itnResumen");
+  if (!caja) return;
+  if (!caja.dataset.listo) {   // los campos de prepago se dibujan una sola vez (no pierden el foco al escribir)
+    caja.dataset.listo = "1";
+    caja.innerHTML = `
+      <h3>Resumen</h3>
+      <div id="itnResDin"></div>
+      <label>Prepago USD<span class="itn-monto"><span>$</span><input inputmode="decimal" data-itn-c="prepago_usd" value="${ed.prepago_usd || ""}" placeholder="0"></span></label>
+      <label>Prepago CRC<span class="itn-monto"><span>₡</span><input inputmode="decimal" data-itn-c="prepago_crc" value="${ed.prepago_crc || ""}" placeholder="0"></span></label>
+      <div id="itnResSaldo"></div>`;
+  }
+  const t = itnTotales();
+  const gen = itnProblemasGenerales();
+  const conProb = ed.servicios.filter((s) => itnProblemas(s).length).length;
+  $("itnResDin").innerHTML = `
+    <div class="itn-res-l"><span>Servicios</span><strong>${ed.servicios.length}</strong></div>
+    <div class="itn-chips">${t.con ? `<span class="itd-chip itd-con">${t.con} Confirmado${t.con > 1 ? "s" : ""}</span>` : ""}${t.pro ? `<span class="itd-chip itd-pro">${t.pro} Proceso</span>` : ""}${t.cot ? `<span class="itd-chip itd-cot">${t.cot} Cotizado${t.cot > 1 ? "s" : ""}</span>` : ""}</div>
+    <div class="itn-res-totales">
+      <div class="itn-res-l"><span>Total USD</span><strong>${itdUSD(t.USD)}</strong></div>
+      <div class="itn-res-l"><span>Total CRC</span><strong>${itdCRC(t.CRC)}</strong></div>
+    </div>`;
+  $("itnResSaldo").innerHTML = `
+    <div class="itn-saldo ${t.saldoUSD || t.saldoCRC ? "" : "itn-sin-saldo"}"><span>Saldo pendiente</span><strong>${[t.saldoUSD ? itdUSD(t.saldoUSD) : "", t.saldoCRC ? itdCRC(t.saldoCRC) : ""].filter(Boolean).join(" · ") || "Sin saldo"}</strong></div>
+    ${gen.length || conProb ? `<div class="itn-faltas">Antes de guardar: ${escapar([...gen, conProb ? `${conProb} servicio${conProb > 1 ? "s" : ""} con datos por revisar` : ""].filter(Boolean).join(" · "))}</div>` : ""}`;
+}
+
+// Actualiza subtotal, avisos y resumen de un servicio sin redibujar (no se pierde el foco)
+function itnRefrescarServ(s) {
+  const el = document.querySelector(`.itn-serv[data-k="${s.k}"]`);
+  if (!el) return;
+  el.querySelector("[data-itn-sub]").textContent = itdMonto(s.moneda, itnSubtotal(s));
+  const probs = itnProblemas(s);
+  const f = el.querySelector("[data-itn-faltas]");
+  f.hidden = !probs.length;
+  f.textContent = `Revisa: ${probs.join(" · ")}`;
+  el.querySelector(".itn-p-caja").classList.toggle("itn-error", !!s.orden && probs.some((p) => p.startsWith("Nº")));
+  itnPintarResumen();
+}
+function itnRepintarServ(s, enfocar = null) {
+  const el = document.querySelector(`.itn-serv[data-k="${s.k}"]`);
+  if (!el) return;
+  el.outerHTML = itnHtmlServ(s);
+  if (enfocar) document.querySelector(`.itn-serv[data-k="${s.k}"] ${enfocar}`)?.focus();
+  itnPintarResumen();
+}
+function itnRepintarServicios() {
+  itnOrdenar();
+  $("itnServicios").innerHTML = itn.ed.servicios.map(itnHtmlServ).join("");
+  $("itnCuenta").textContent = itn.ed.servicios.length;
+  itnPintarResumen();
+}
+
+async function itnBitacoraCorta() {
+  const { data } = await db.from("itinerario_bitacora").select("en, usuario_id, detalle").eq("itinerario_id", itn.ed.id).order("en", { ascending: false }).limit(4);
+  const el = $("itnBitCorta");
+  if (!el) return;
+  el.innerHTML = (data || []).map((b) => `<div>${fechaHora(b.en)} · ${escapar(nombrePerfil(b.usuario_id))}: ${escapar(b.detalle)}</div>`).join("") || "Sin movimientos.";
+}
+
+// Marca el precio como cambiado frente al Tarifario mientras se escribe
+function itnMarcarCambio(s, campo, input) {
+  const ref = s.tar && s.moneda === "USD" && s.tar[campo] != null ? Number(s.tar[campo]) : null;
+  if (ref == null) return;
+  const cambiado = Math.abs(itnNum(s[campo]) - ref) > 0.004;
+  const caja = input.closest(".itn-monto");
+  caja.classList.toggle("itn-cambiado", cambiado);
+  const ayuda = caja.nextElementSibling;
+  if (ayuda?.classList.contains("itn-ayuda")) {
+    ayuda.classList.toggle("itn-aviso", cambiado);
+    ayuda.textContent = `${cambiado ? "Cambiado · " : ""}Tarifario TC: ${itdUSD(ref)}${cambiado ? " (no se modifica)" : ""}`;
+  }
+}
+
+// Verifica en la base que el Nº P no esté usado en otro itinerario
+async function itnRevisarP(s) {
+  s.pLibre = null;
+  if (!/^\d{5}$/.test(s.orden)) return;
+  const p = "P" + s.orden;
+  let q = db.from("itinerario_servicios").select("id, itinerario_id").eq("orden_p", p).limit(1);
+  const { data } = await q;
+  const otro = (data || []).find((x) => x.id !== s.id);
+  s.pLibre = !otro;
+  const el = document.querySelector(`.itn-serv[data-k="${s.k}"] [data-itn-pmsg]`);
+  if (el) { el.textContent = s.pLibre ? "✓ Disponible" : ""; el.classList.toggle("itn-aviso-rojo", !s.pLibre); }
+  itnRefrescarServ(s);
+}
+
+// ---------- Guardar ----------
+function itnPayload() {
+  const ed = itn.ed;
+  return {
+    id: ed.id, cliente: ed.cliente.trim(),
+    propiedad_id: ed.propOtra ? null : ed.propiedad_id, propiedad_texto: ed.propOtra ? ed.propiedad_texto.trim() : null,
+    prepago_usd: itnNum(ed.prepago_usd), prepago_crc: itnNum(ed.prepago_crc),
+    servicios: ed.servicios.map((s) => ({
+      id: s.id, orden_p: "P" + s.orden, fecha: s.fecha, hora: s.hora || null, estado: s.estado,
+      servicio_id: s.manual ? null : s.servicio_id, servicio_nombre: s.servicio_nombre.trim(),
+      operador_nombre: s.operador_nombre.trim() || null, operador_manual: s.manual || s.operador_manual,
+      tarifa_modo: s.tarifa_modo, moneda: s.moneda,
+      adultos: itnEnt(s.adultos),
+      ninos: s.ninos == null ? null : itnEnt(s.ninos), estudiantes: s.estudiantes == null ? null : itnEnt(s.estudiantes), senior: s.senior == null ? null : itnEnt(s.senior),
+      precio_adulto: itnNum(s.precio_adulto), precio_nino: s.ninos == null ? 0 : itnNum(s.precio_nino),
+      precio_estudiante: s.estudiantes == null ? 0 : itnNum(s.precio_estudiante), precio_senior: s.senior == null ? 0 : itnNum(s.precio_senior),
+      precio_servicio: itnNum(s.precio_servicio),
+      transporte: !!s.transporte, pickup_lugar: s.transporte ? s.pickup_lugar : null, pickup_hora: s.transporte ? s.pickup_hora || null : null,
+      dropoff_lugar: s.transporte ? s.dropoff_lugar : null, notas: s.notaAbierta ? s.notas : null
+    }))
+  };
+}
+
+async function itnGuardar() {
+  const gen = itnProblemasGenerales();
+  const conProb = itn.ed.servicios.filter((s) => itnProblemas(s).length);
+  if (gen.length || conProb.length) {
+    itnRepintarServicios();
+    avisar(`Revisa antes de guardar: ${[...gen, conProb.length ? `servicios ${conProb.map((s) => "P" + (s.orden || "?")).join(", ")}` : ""].filter(Boolean).join(" · ")}`, "error");
+    document.querySelector(".itn-serv .itn-faltas:not([hidden])")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    return false;
+  }
+  const { data, error } = await db.rpc("itinerario_guardar", { p: itnPayload() });
+  if (error) { fallo(error, "No se pudo guardar."); return false; }
+  const nuevo = !itn.ed.id;
+  await itnEditar(data.id);
+  avisar(nuevo ? `Itinerario ${data.numero} creado.` : data.cambios ? `Cambios guardados (${data.cambios} en la bitácora).` : "Sin cambios que guardar.");
+  return true;
+}
+
+function itnSalirEditor() {
+  if (itn.sucio && !confirm("Hay cambios sin guardar. ¿Salir sin guardar?")) return;
+  itnAbrirLista();
+}
+
+// =====================================================
+// VENTANAS: vista previa, descargar / enlace, eliminar, bitácora
+// (no se cierran con un clic en el fondo: solo con sus botones o Escape)
+// =====================================================
+function itnModal(html, ancho = "") {
+  $("itnModal").innerHTML = `<div class="itn-modal ${ancho}" role="dialog" aria-modal="true">${html}</div>`;
+  $("itnModal").hidden = false;
+  document.body.classList.add("detalle-abierto");
+  $("itnModal").querySelector("input, textarea, button")?.focus();
+}
+function itnCerrarModal() {
+  $("itnModal").hidden = true;
+  $("itnModal").innerHTML = "";
+  document.body.classList.remove("detalle-abierto");
+}
+
+async function itnDocumento(id) {
+  const { data, error } = await db.rpc("itinerario_ver", { p_id: id });
+  if (error || !data) { fallo(error, "No se pudo leer el itinerario."); return null; }
+  return data;
+}
+
+// Vista previa desde lo que está en pantalla (aunque no esté guardado)
+function itnDocDesdeEditor() {
+  const ed = itn.ed;
+  const p = itnPayload();
+  return {
+    numero: ed.numero || "(sin guardar)", cliente: p.cliente, propiedad: p.propiedad_texto || itnLugarCliente(),
+    creado_en: ed.creado_en, prepago_usd: p.prepago_usd, prepago_crc: p.prepago_crc,
+    elaborado_por: nombrePerfil(ed.creado_por) || app.yo?.nombre, empresa: itn.empresa || null,
+    servicios: [...p.servicios].sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "") || (a.hora || "99").localeCompare(b.hora || "99"))
+      .map((s) => ({ ...s, servicio: s.servicio_nombre, proveedor: s.operador_nombre, subtotal: itnSubtotal({ ...s }) }))
+  };
+}
+
+async function itnVistaPrevia(doc) {
+  itnModal(`
+    <div class="itn-modal-cab"><h2>Vista previa</h2><button type="button" class="btn" data-itn-m="cerrar">Cerrar</button></div>
+    <div class="itn-previa itd-pantalla">${itdHTML(doc)}</div>`, "itn-ancho");
+}
+
+async function itnCompartir(id) {
+  const x = itn.lista.find((i) => i.id === id) || (itn.ed?.id === id ? itn.ed : null);
+  const { data: it, error } = await db.from("itinerarios").select("id, numero, cliente, token, enlace_activo").eq("id", id).single();
+  if (error) return fallo(error, "No se pudo abrir.");
+  const enlace = itnEnlace(it);
+  itnModal(`
+    <div class="itn-modal-cab"><h2>Descargar o compartir</h2><button type="button" class="btn" data-itn-m="cerrar">Cerrar</button></div>
+    <p class="nota">${escapar(it.numero)} · ${escapar(it.cliente || x?.cliente || "")}</p>
+    ${itn.ed?.id === id && itn.sucio ? `<p class="itn-faltas">Hay cambios sin guardar: la descarga y el enlace muestran lo último guardado.</p>` : ""}
+    <fieldset class="itn-formato"><legend>Formato de descarga</legend>
+      <label class="itn-opcion"><input type="radio" name="itnFormato" value="pdf" checked><span><strong>PDF</strong><br><span class="nota">Tamaño carta, varias páginas si hace falta</span></span></label>
+      <label class="itn-opcion"><input type="radio" name="itnFormato" value="jpg"><span><strong>JPG</strong><br><span class="nota">Una imagen por página, ideal para WhatsApp</span></span></label>
+    </fieldset>
+    <button type="button" class="btn primario itn-ancho-btn" data-itn-m="descargar" data-id="${id}">Descargar</button>
+    <div class="itn-enlace">
+      <h3>Enlace para el cliente (solo lectura)</h3>
+      <label class="check-linea"><input type="checkbox" data-itn-m="enlace-activo" data-id="${id}" ${it.enlace_activo ? "checked" : ""}> Enlace activo</label>
+      <div class="itn-enlace-fila" ${it.enlace_activo ? "" : "hidden"} id="itnEnlaceFila">
+        <input readonly value="${escapar(enlace)}" id="itnEnlaceTxt" aria-label="Enlace del itinerario">
+        <button type="button" class="btn" data-itn-m="copiar" data-id="${id}">Copiar</button>
+        <a class="btn" href="https://wa.me/?text=${encodeURIComponent(`Hola ${it.cliente}, este es tu itinerario de servicios de The House of Tours: ${enlace}`)}" target="_blank" rel="noopener" data-itn-m="whatsapp" data-id="${id}">WhatsApp</a>
+        <a class="btn" href="mailto:?subject=${encodeURIComponent(`Itinerario de servicios ${it.numero} | The House of Tours`)}&body=${encodeURIComponent(`Hola ${it.cliente}:\n\nEn este enlace puedes ver tu itinerario de servicios:\n${enlace}\n\nSaludos,\nThe House of Tours`)}" data-itn-m="correo" data-id="${id}">Correo</a>
+      </div>
+      <p class="nota">El cliente ve el itinerario siempre actualizado. No puede editar ni responder. Puedes desactivar el enlace en cualquier momento.</p>
+    </div>`);
+}
+const itnEnlace = (it) => new URL(`itinerario.html?n=${encodeURIComponent(it.numero)}&t=${it.token}`, location.href.split(/[?#]/)[0]).href;
+
+function itnEliminar(id) {
+  const x = itn.lista.find((i) => i.id === id);
+  const total = x ? itnTotalesFila(x) : null;
+  itnModal(`
+    <div class="itn-modal-cab"><h2 class="itn-rojo">Eliminar itinerario</h2></div>
+    <p>Vas a eliminar <strong>${escapar(x?.numero || "")}</strong> de ${escapar(x?.cliente || "")}${total ? ` (${(x.itinerario_servicios || []).length} servicios, ${[itdUSD(total.USD), total.CRC ? itdCRC(total.CRC) : ""].filter(Boolean).join(" + ")})` : ""}.</p>
+    <p class="itn-alerta">El enlace del cliente dejará de funcionar. Los números P quedan usados y no se pueden repetir. El itinerario no se borra: queda oculto con tu justificación (los administradores pueden verlo).</p>
+    <label>Justificación (obligatoria)<textarea id="itnMotivo" rows="4" maxlength="500" placeholder="Ej.: el cliente canceló el viaje"></textarea><span class="itn-ayuda">Mínimo 10 caracteres · queda en la bitácora con tu usuario</span></label>
+    <div class="itn-modal-pie"><button type="button" class="btn" data-itn-m="cerrar">Cancelar</button><button type="button" class="btn peligro-lleno" data-itn-m="eliminar" data-id="${id}">Eliminar</button></div>`);
+}
+
+async function itnBitacora(id) {
+  const [{ data: it }, { data, error }] = await Promise.all([
+    db.from("itinerarios").select("numero").eq("id", id).single(),
+    db.from("itinerario_bitacora").select("en, usuario_id, detalle").eq("itinerario_id", id).order("en", { ascending: false }).order("id", { ascending: false })
+  ]);
+  if (error) return fallo(error, "No se pudo leer la bitácora.");
+  itnModal(`
+    <div class="itn-modal-cab"><h2>Bitácora · ${escapar(it?.numero || "")}</h2><button type="button" class="btn" data-itn-m="cerrar">Cerrar</button></div>
+    <ul class="itn-bit">${(data || []).map((b) => `<li><strong>${fechaHora(b.en)} · ${escapar(nombrePerfil(b.usuario_id) || "—")}</strong><span>${escapar(b.detalle)}</span></li>`).join("") || "<li>Sin movimientos.</li>"}</ul>
+    <p class="nota">Cada cambio guarda quién, cuándo, el valor anterior y el nuevo.</p>`);
+}
+
+// =====================================================
+// EVENTOS
+// =====================================================
+$("itnContenido").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-itn]");
+  if (b) {
+    const accion = b.dataset.itn;
+    const id = Number(b.closest("tr")?.dataset.id) || itn.ed?.id;
+    if (accion === "nuevo") return itnNuevo();
+    if (accion === "editar") return conBoton(b, () => itnEditar(id));
+    if (accion === "volver") return itnSalirEditor();
+    if (accion === "guardar") return conBoton(b, itnGuardar);
+    if (accion === "agregar") {
+      const ult = itn.ed.servicios[itn.ed.servicios.length - 1];
+      const n = itnServVacio(ult ? { fecha: ult.fecha, adultos: itnEnt(ult.adultos), ninos: ult.ninos, estudiantes: ult.estudiantes, senior: ult.senior } : { fecha: itn.ed.inicioGuardado || itnHoy() });
+      itn.ed.servicios.push(n);
+      itn.sucio = true;
+      itnPintarEditor();
+      document.querySelector(`.itn-serv[data-k="${n.k}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.querySelector(`.itn-serv[data-k="${n.k}"] [data-itn-s="orden"]`)?.focus();
+      return;
+    }
+    if (accion === "vista") {
+      if (!itn.empresa) { const { data } = await db.from("empresa").select("*").limit(1).maybeSingle(); itn.empresa = data; }
+      return itnVistaPrevia(itnDocDesdeEditor());
+    }
+    if (accion === "ver") return conBoton(b, async () => { const d = await itnDocumento(id); if (d) itnVistaPrevia(d); });
+    if (accion === "compartir") return conBoton(b, () => itnCompartir(id));
+    if (accion === "eliminar") return itnEliminar(id);
+    if (accion === "bitacora") return conBoton(b, () => itnBitacora(id));
+    return;
+  }
+  const a = e.target.closest("[data-itn-acc]");
+  if (a) {
+    const s = itnServ(a.closest(".itn-serv")?.dataset.k);
+    if (!s) return;
+    const acc = a.dataset.itnAcc;
+    itn.sucio = true;
+    if (acc === "a-mano") { s.manual = true; s.servicio_id = null; s.servicio_nombre = s.buscar.trim(); s.operador_manual = true; s.operador_nombre = ""; s.tar = null; return itnRepintarServ(s, '[data-itn-s="servicio_nombre"]'); }
+    if (acc === "del-tarifario") { s.manual = false; s.servicio_nombre = ""; s.servicio_id = null; s.operador_manual = false; s.operador_nombre = ""; return itnRepintarServ(s, '[data-itn-s="buscar"]'); }
+    if (acc === "prov-mano") { s.operador_manual = true; s.operador_nombre = ""; return itnRepintarServ(s, '[data-itn-s="operador_nombre"]'); }
+    if (acc === "prov-tarifario") {
+      s.operador_manual = false;
+      s.operador_nombre = (app.opcionesTarifario || []).find((o) => o.servicio_id === s.servicio_id)?.operador || "";
+      return itnRepintarServ(s);
+    }
+    if (acc === "restablecer") { itnAplicarTarifa(s, true); return itnRepintarServ(s); }
+    if (acc === "nota") { s.notaAbierta = true; return itnRepintarServ(s, "textarea"); }
+    if (acc === "quitar-nota") { s.notaAbierta = false; s.notas = ""; return itnRepintarServ(s); }
+    if (acc === "duplicar") {
+      const c = { ...s, k: ++itn.sec, id: null, orden: "", pLibre: null, fechaGuardada: null, editados: new Set(s.editados) };
+      if (c.fecha && c.fecha < itnHoy()) c.fecha = itnHoy();
+      itn.ed.servicios.splice(itn.ed.servicios.indexOf(s) + 1, 0, c);
+      itnRepintarServicios();
+      document.querySelector(`.itn-serv[data-k="${c.k}"] [data-itn-s="orden"]`)?.focus();
+      return;
+    }
+    if (acc === "quitar") {
+      if (itn.ed.servicios.length === 1) return avisar("El itinerario necesita al menos un servicio.", "error");
+      if (!confirm(`¿Quitar ${s.orden ? "P" + s.orden : "este servicio"} (${s.servicio_nombre || "sin servicio"})?${s.id ? " Al guardar quedará en la bitácora." : ""}`)) return;
+      itn.ed.servicios.splice(itn.ed.servicios.indexOf(s), 1);
+      return itnRepintarServicios();
+    }
+  }
+  const g = e.target.closest("[data-itn-seg]");
+  if (g) {
+    const s = itnServ(g.closest(".itn-serv")?.dataset.k);
+    if (!s) return;
+    const campo = g.dataset.itnSeg;
+    if (s[campo] === g.dataset.v) return;
+    s[campo] = g.dataset.v;
+    itn.sucio = true;
+    if (campo === "moneda") {
+      if (s.moneda === "USD") itnAplicarTarifa(s);
+      else s.tar = null;
+    }
+    return itnRepintarServ(s);
+  }
+});
+
+$("itnContenido").addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.dataset.itnF) {
+    if (t.dataset.itnF === "eliminados") return;
+    itn.filtro[t.dataset.itnF] = t.value;
+    const pos = t.selectionStart;
+    itnPintarLista();
+    const n = document.querySelector(`[data-itn-f="${t.dataset.itnF}"]`);
+    if (n && t.type === "search") { n.focus(); try { n.setSelectionRange(pos, pos); } catch { /* */ } }
+    return;
+  }
+  if (!itn.ed) return;
+  if (t.dataset.itnC) {
+    const c = t.dataset.itnC;
+    if (c === "propiedad") return;
+    itn.ed[c] = t.value;
+    itn.sucio = true;
+    itnPintarResumen();
+    return;
+  }
+  if (t.dataset.itnS) {
+    const s = itnServ(t.closest(".itn-serv")?.dataset.k);
+    if (!s) return;
+    const campo = t.dataset.itnS;
+    itn.sucio = true;
+    if (campo === "buscar") {
+      s.buscar = t.value;
+      const sel = t.closest(".itn-serv").querySelector('[data-itn-sel="servicio"]');
+      if (sel) sel.innerHTML = itnOpcionesServicio(s);
+      return;
+    }
+    if (campo === "orden") {
+      const limpio = t.value.replace(/\D/g, "").slice(0, 5);
+      if (limpio !== t.value) t.value = limpio;
+      s.orden = limpio; s.pLibre = null;
+      const msg = t.closest(".itn-serv").querySelector("[data-itn-pmsg]");
+      if (msg) msg.textContent = "";
+      if (limpio.length === 5) itnRevisarP(s);
+      return itnRefrescarServ(s);
+    }
+    if (campo === "fecha" || campo === "hora") return;   // se ordena al terminar de escribir (change)
+    if (campo.startsWith("precio_")) s.editados.add(campo);
+    s[campo] = t.value;
+    if (campo.startsWith("precio_")) itnMarcarCambio(s, campo, t);
+    return itnRefrescarServ(s);
+  }
+});
+
+$("itnContenido").addEventListener("change", async (e) => {
+  const t = e.target;
+  if (t.dataset.itnF === "eliminados") {
+    itn.verEliminados = t.checked;
+    if (await itnCargarLista()) itnPintarLista();
+    return;
+  }
+  if (t.dataset.itnF && t.tagName === "SELECT") return;   // ya lo atendió "input"
+  if (!itn.ed) return;
+  if (t.dataset.itnC === "propiedad") {
+    itn.sucio = true;
+    if (t.value === "otra") { itn.ed.propOtra = true; itn.ed.propiedad_id = null; }
+    else { itn.ed.propOtra = false; itn.ed.propiedad_id = t.value ? Number(t.value) : null; itn.ed.propiedad_texto = ""; }
+    itnPintarEditor();
+    if (itn.ed.propOtra) document.querySelector('[data-itn-c="propiedad_texto"]')?.focus();
+    return;
+  }
+  const s = itnServ(t.closest(".itn-serv")?.dataset.k);
+  if (!s) return;
+  itn.sucio = true;
+  if (t.dataset.itnSel === "servicio") {
+    const cat = itnCatalogo().find((c) => c.nombre === t.value);
+    if (!cat) { s.servicio_nombre = ""; s.servicio_id = null; s.operador_nombre = ""; s.tar = null; return itnRepintarServ(s); }
+    const op = cat.ops.find((o) => o.hasta >= itnHoy()) || cat.ops[0];
+    s.servicio_nombre = cat.nombre; s.servicio_id = op.servicio_id; s.operador_nombre = op.operador; s.operador_manual = false;
+    s.editados = new Set();
+    const serv = servicioPorId(op.servicio_id);
+    if (!s.hora && serv?.horarios?.length) s.hora = hora(serv.horarios[0]);
+    if (serv?.transporte === "incluido") s.transporte = true;
+    await itnCargarTarifas([s]); itnAplicarTarifa(s);
+    return itnRepintarServ(s);
+  }
+  if (t.dataset.itnSel === "proveedor") {
+    if (t.value === "otro") { s.operador_manual = true; s.operador_nombre = ""; return itnRepintarServ(s, '[data-itn-s="operador_nombre"]'); }
+    const o = (app.opcionesTarifario || []).find((x) => x.servicio_id === Number(t.value));
+    s.servicio_id = Number(t.value); s.operador_nombre = o?.operador || ""; s.editados = new Set();
+    await itnCargarTarifas([s]); itnAplicarTarifa(s);
+    return itnRepintarServ(s);
+  }
+  if (t.dataset.itnTipo) {
+    const k = t.dataset.itnTipo;
+    s[k] = t.checked ? 1 : null;
+    if (t.checked) itnAplicarTarifa(s);
+    return itnRepintarServ(s, t.checked ? `[data-itn-s="${k}"]` : null);
+  }
+  if (t.dataset.itnChk === "transporte") {
+    s.transporte = t.checked;
+    if (s.transporte) {
+      const lugar = itnLugarCliente();
+      if (!s.pickup_lugar) s.pickup_lugar = lugar;
+      if (!s.dropoff_lugar) s.dropoff_lugar = lugar;
+      if (!s.pickup_hora && s.hora) s.pickup_hora = menos15(s.hora);
+    }
+    return itnRepintarServ(s);
+  }
+  if (t.dataset.itnS === "fecha" || t.dataset.itnS === "hora") {
+    s[t.dataset.itnS] = t.value;
+    if (t.dataset.itnS === "fecha" && s.servicio_id) { await itnCargarTarifas([s]); itnAplicarTarifa(s); }
+    if (t.dataset.itnS === "hora" && s.transporte && !s.pickup_hora && s.hora) s.pickup_hora = menos15(s.hora);
+    itnRepintarServicios();
+    document.querySelector(`.itn-serv[data-k="${s.k}"] [data-itn-s="${t.dataset.itnS}"]`)?.focus();
+    return;
+  }
+  if (["adultos", "ninos", "estudiantes", "senior"].includes(t.dataset.itnS)) return itnRepintarServ(s);
+});
+
+// Ventanas
+$("itnModal").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-itn-m]");
+  if (!b) return;
+  const accion = b.dataset.itnM;
+  const id = Number(b.dataset.id);
+  if (accion === "cerrar") return itnCerrarModal();
+  if (accion === "descargar") {
+    const formato = $("itnModal").querySelector('input[name="itnFormato"]:checked')?.value || "pdf";
+    return conBoton(b, async () => {
+      const doc = await itnDocumento(id);
+      if (!doc) return;
+      b.textContent = "Preparando…";
+      try {
+        const n = await itdExportar(doc, formato);
+        await db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Descargó ${formato.toUpperCase()}${formato === "jpg" && n > 1 ? ` (${n} imágenes)` : ""}` });
+        avisar(formato === "pdf" ? "PDF descargado." : n > 1 ? `${n} imágenes descargadas.` : "Imagen descargada.");
+      } catch (err) { fallo(err, "No se pudo generar el archivo."); }
+      finally { b.textContent = "Descargar"; }
+    });
+  }
+  if (accion === "copiar") {
+    try { await navigator.clipboard.writeText($("itnEnlaceTxt").value); avisar("Enlace copiado."); }
+    catch { $("itnEnlaceTxt").select(); avisar("Selecciona el enlace y cópialo con Ctrl+C.", "error"); }
+    db.rpc("itinerario_registrar", { p_id: id, p_detalle: "Copió el enlace para el cliente" });
+    return;
+  }
+  if (accion === "whatsapp" || accion === "correo") {
+    db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Abrió ${accion === "whatsapp" ? "WhatsApp" : "el correo"} para enviar el enlace` });
+    return;
+  }
+  if (accion === "eliminar") {
+    const motivo = $("itnMotivo").value.trim();
+    if (motivo.length < 10) { avisar("Escribe una justificación de al menos 10 caracteres.", "error"); $("itnMotivo").focus(); return; }
+    return conBoton(b, async () => {
+      const { error } = await db.rpc("itinerario_eliminar", { p_id: id, p_motivo: motivo });
+      if (error) return fallo(error, "No se pudo eliminar.");
+      itnCerrarModal();
+      avisar("Itinerario eliminado.");
+      itnAbrirLista();
+    });
+  }
+});
+$("itnModal").addEventListener("change", async (e) => {
+  const t = e.target;
+  if (t.dataset.itnM !== "enlace-activo") return;
+  t.disabled = true;
+  const { error } = await db.rpc("itinerario_enlace", { p_id: Number(t.dataset.id), p_activo: t.checked });
+  t.disabled = false;
+  if (error) { t.checked = !t.checked; return fallo(error, "No se pudo cambiar el enlace."); }
+  $("itnEnlaceFila").hidden = !t.checked;
+  avisar(t.checked ? "Enlace activado." : "Enlace desactivado: el cliente ya no puede abrirlo.");
+  const x = itn.lista.find((i) => i.id === Number(t.dataset.id));
+  if (x) x.enlace_activo = t.checked;
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("itnModal").hidden) { e.stopImmediatePropagation(); itnCerrarModal(); }
+});
