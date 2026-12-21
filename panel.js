@@ -377,29 +377,64 @@ async function recargarPerfil() {
 // La actualización automática solo trae datos; el programa queda como estaba cuando se abrió la página.
 // Cada pocos minutos se compara la lista de archivos (con su ?v=) de panel.html con la de esta página;
 // si cambió, aparece una franja para recargar (sin recargar solo, para no perder lo que se esté escribiendo).
-// La lista de esta página se lee de las etiquetas ya cargadas en el momento de comparar (no al inicio,
-// cuando el navegador todavía no ha leído los archivos que van después de panel.js).
+// La lista de esta página se lee de las etiquetas ya cargadas en el momento de comparar.
+// Para que la franja no aparezca una y otra vez:
+//  - solo se muestra si la diferencia se ve en dos revisiones seguidas (GitHub Pages puede entregar por
+//    unos minutos copias distintas de panel.html según el servidor que responda);
+//  - "Actualizar ahora" abre panel.html con una dirección nueva (?act=…), que el navegador y GitHub no
+//    tienen guardada, así llega de verdad la versión nueva (antes la recarga podía traer la copia vieja);
+//  - si aun así, después de actualizar, sigue llegando la misma diferencia, no se vuelve a mostrar.
 const scriptsDe = (html) => [...html.matchAll(/<script src="([a-z0-9-]+\.js\?v=[^"]+)"/gi)].map((m) => m[1]);
+let versionPendiente = null;   // firma del servidor vista en la revisión anterior
+(() => {   // quitar el ?act= de la barra de direcciones después de actualizar
+  const u = new URL(location.href);
+  if (u.searchParams.has("act")) { u.searchParams.delete("act"); history.replaceState(null, "", u.pathname + u.search + u.hash); }
+})();
 async function revisarVersionNueva() {
   if ($("avisoVersion")) return;
+  let firma;
   try {
     const r = await fetch(`panel.html?r=${Date.now()}`, { cache: "no-store" });
     if (!r.ok) return;
     const delServidor = scriptsDe(await r.text());
     if (!delServidor.length) return;
     const cargados = new Set([...document.querySelectorAll("script[src]")].map((x) => x.getAttribute("src")));
-    if (delServidor.every((src) => cargados.has(src))) return;   // misma versión
+    if (delServidor.every((src) => cargados.has(src))) { versionPendiente = null; return; }   // misma versión
+    firma = delServidor.join("|");
   } catch { return; }
+  if (versionPendiente !== firma) { versionPendiente = firma; return; }   // esperar a confirmarlo en la próxima revisión
+  try { if (sessionStorage.getItem("thotActualizadoA") === firma) return; } catch { /* sin almacenamiento */ }
   const d = document.createElement("div");
   d.id = "avisoVersion";
   d.setAttribute("role", "status");
   d.style.cssText = "position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;background:#1f3a33;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;font-size:.95rem;max-width:calc(100% - 24px)";
   d.innerHTML = `<span>Hay una versión nueva del sistema.</span><button type="button" style="background:#5FAF84;color:#fff;border:0;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer">Actualizar ahora</button>`;
-  d.querySelector("button").addEventListener("click", () => location.reload());
+  d.querySelector("button").addEventListener("click", () => {
+    try { sessionStorage.setItem("thotActualizadoA", firma); } catch { /* sin almacenamiento */ }
+    const u = new URL(location.href);
+    u.searchParams.set("act", Date.now());
+    location.replace(u.pathname + u.search + u.hash);
+  });
   document.body.appendChild(d);
 }
-setInterval(revisarVersionNueva, 5 * 60000);
+setInterval(revisarVersionNueva, 3 * 60000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) revisarVersionNueva(); });
+
+// ---------- Ventanas: no cerrar al seleccionar texto ----------
+// Un clic en el fondo oscuro cierra la ventana. Pero si se presiona el botón del mouse dentro de la
+// ventana (por ejemplo, para seleccionar el texto de un campo) y se suelta afuera, el navegador cuenta
+// ese clic como hecho en el fondo y la ventana se cerraba, perdiendo lo escrito. Ahora el clic en el
+// fondo solo cuenta si también EMPEZÓ en el fondo. Vale para todas las ventanas del panel.
+(() => {
+  let inicioClic = null;
+  document.addEventListener("pointerdown", (e) => { inicioClic = e.target; }, true);
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t instanceof Element && t.matches(".detalle-fondo, .chat-modal-fondo") && inicioClic !== t) {
+      e.stopPropagation();
+    }
+  }, true);
+})();
 
 // Actualiza todo: usuario y permisos, reservas vencidas, catálogo y tablero.
 // "silencioso" = actualización automática: no redibuja las secciones Servicios

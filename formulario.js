@@ -301,6 +301,13 @@ $("selLista").addEventListener("click", (e) => {
 $("selListo").addEventListener("click", () => $("selector").close());
 $("selCerrar").addEventListener("click", () => $("selector").close());
 // Tocar fuera de la ventana también la cierra
+// Clic en el fondo de una ventana: solo cuenta si empezó en el fondo (seleccionar texto y soltar
+// el mouse afuera ya no cierra la ventana).
+let inicioClicVentana = null;
+document.addEventListener("pointerdown", (e) => { inicioClicVentana = e.target; }, true);
+document.addEventListener("click", (e) => {
+  if (e.target instanceof HTMLDialogElement && inicioClicVentana !== e.target) e.stopPropagation();
+}, true);
 $("selector").addEventListener("click", (e) => { if (e.target === $("selector")) $("selector").close(); });
 $("selector").addEventListener("close", () => {
   if ($("detalle").open) $("detalle").close();
