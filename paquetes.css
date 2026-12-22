@@ -26,8 +26,10 @@
 .itn-comp summary .itn-aviso { margin-left: 6px; }
 .itn-comp-cuerpo { border-top: 1px solid var(--linea); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
 .itn-comp-f { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
-.itn-comp-f > strong { flex: 0 0 150px; font-weight: 500; }
+.itn-comp-f > strong { flex: 0 0 140px; font-weight: 500; }
 .itn-comp-f select, .itn-comp-f input { flex: 1 1 200px; min-width: 0; padding: 6px 8px; }
-.itn-comp-f .itn-comp-costo { flex: 0 0 170px; text-align: right; font-variant-numeric: tabular-nums; }
+.itn-comp-f .itn-p-caja { flex: 0 0 130px; }
+.itn-comp-f .itn-p-caja input { flex: 1; letter-spacing: .04em; }
+.itn-comp-f .itn-comp-costo { flex: 0 0 150px; text-align: right; font-variant-numeric: tabular-nums; }
 .itn-comp-tot { border-top: 1px solid var(--linea); padding-top: 6px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
 @media (max-width: 760px) { .itn-comp-f > strong { flex: 1 1 100%; } .itn-comp-f .itn-comp-costo { flex: 1 1 100%; text-align: left; } }

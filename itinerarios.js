@@ -55,7 +55,7 @@ window.addEventListener("beforeunload", (e) => { if (itn.ed && itn.sucio) { e.pr
 // =====================================================
 async function itnCargarLista() {
   let q = db.from("itinerarios")
-    .select("id, numero, cliente, propiedad_id, propiedad_texto, fecha_inicio, creado_por, creado_en, actualizado_por, actualizado_en, eliminado_en, eliminado_motivo, enlace_activo, prepago_usd, prepago_crc, itinerario_servicios(estado, moneda, subtotal, orden_p)")
+    .select("id, numero, cliente, propiedad_id, propiedad_texto, fecha_inicio, creado_por, creado_en, actualizado_por, actualizado_en, eliminado_en, eliminado_motivo, enlace_activo, prepago_usd, prepago_crc, itinerario_servicios(estado, moneda, subtotal, orden_p, componentes)")
     .order("fecha_inicio", { ascending: false, nullsFirst: false }).order("id", { ascending: false }).limit(500);
   if (!itn.verEliminados) q = q.is("eliminado_en", null);
   const { data, error } = await q;
@@ -86,7 +86,7 @@ function itnFiltrada() {
   const q = normTar(f.q).trim();
   return itn.lista.filter((x) => {
     if (q) {
-      const texto = normTar(`${x.numero} ${x.cliente} ${itnPropiedad(x)} ${(x.itinerario_servicios || []).map((s) => s.orden_p).join(" ")}`);
+      const texto = normTar(`${x.numero} ${x.cliente} ${itnPropiedad(x)} ${(x.itinerario_servicios || []).flatMap((s) => [s.orden_p, ...(s.componentes || []).map((c) => c.orden_p)]).filter(Boolean).join(" ")}`);
       if (!texto.includes(q)) return false;
     }
     if (f.usuario && x.creado_por !== f.usuario) return false;
@@ -181,9 +181,9 @@ function itnDesdeBD(x, servicios) {
     inicioGuardado: x.fecha_inicio, enlace_activo: x.enlace_activo,
     servicios: servicios.map((s) => ({
       ...itnServVacio(),
-      id: s.id, orden: s.orden_p.slice(1), fecha: s.fecha, hora: hora(s.hora), estado: s.estado,
+      id: s.id, orden: (s.orden_p || "").slice(1), fecha: s.fecha, hora: hora(s.hora), estado: s.estado,
       servicio_id: s.servicio_id, servicio_nombre: s.servicio_nombre, manual: !s.servicio_id && !s.paquete_id,
-      paquete_id: s.paquete_id, incluye: s.incluye || "", componentes: s.componentes || [],
+      paquete_id: s.paquete_id, incluye: s.incluye || "", componentes: (s.componentes || []).map((c) => ({ ...c, orden: (c.orden_p || "").slice(1) })),
       operador_nombre: s.operador_nombre || "", operador_manual: !!s.operador_manual,
       tarifa_modo: s.tarifa_modo, moneda: s.moneda,
       adultos: s.adultos, ninos: s.ninos, estudiantes: s.estudiantes, senior: s.senior,
@@ -291,9 +291,9 @@ function itnAplicarTarifa(s, forzar = false) {
 const itnIdsPaquete = (s) => [...s.componentes.map((c) => c.servicio_id),
   ...(paqPorId(s.paquete_id)?.componentes || []).flatMap((c) => (c.opciones || []).map((o) => o.servicio_id))];
 function itnElegirPaquete(s, p) {
-  s.paquete_id = p.id; s.servicio_id = null; s.servicio_nombre = p.nombre; s.operador_nombre = p.proveedor; s.operador_manual = false;
+  s.paquete_id = p.id; s.orden = ""; s.pLibre = null; s.servicio_id = null; s.servicio_nombre = p.nombre; s.operador_nombre = p.proveedor; s.operador_manual = false;
   s.incluye = p.incluye || ""; s.tarifa_modo = "persona"; s.compAbierto = false; s.editados = new Set();
-  s.componentes = p.componentes.map((c) => ({ etiqueta: c.etiqueta, ...paqOpcion(c.opciones?.[0]) }));
+  s.componentes = p.componentes.map((c) => ({ etiqueta: c.etiqueta, orden: "", ...paqOpcion(c.opciones?.[0]) }));
   if (p.componentes.some((c) => normTar(c.etiqueta).includes("transporte"))) itnActivarTransporte(s);
 }
 function itnQuitarPaquete(s) { s.paquete_id = null; s.incluye = ""; s.componentes = []; }
@@ -302,7 +302,6 @@ function itnHtmlComp(s) {
   const conCosto = tarTieneAcceso();   // los netos solo los ve quien puede ver el Tarifario
   const r = paqCostoTotal(s.componentes, s, s.fecha);
   const def = paqPorId(s.paquete_id)?.componentes || [];
-  const sinOp = s.componentes.filter((c) => !c.operador).length;
   const filas = r.partes.map(({ c, total, nota }, i) => {
     const ops = (def.find((d) => d.etiqueta === c.etiqueta)?.opciones || []).map(paqOpcion);
     const igual = (o) => (c.servicio_id ? o.servicio_id === c.servicio_id : !o.servicio_id && o.operador === c.operador);
@@ -310,6 +309,7 @@ function itnHtmlComp(s) {
     const mano = c.mano || (sel < 0 && !!c.operador);
     return `<div class="itn-comp-f" data-c="${i}">
       <strong>${escapar(c.etiqueta)}</strong>
+      <span class="itn-p-caja ${itnErrorPComp(c) ? "itn-error" : ""}" title="${escapar(itnErrorPComp(c))}"><span>P</span><input inputmode="numeric" maxlength="5" data-itn-comp="orden" value="${escapar(c.orden || "")}" placeholder="Pendiente" aria-label="Número de orden de ${escapar(c.etiqueta)}"></span>
       <select data-itn-comp="op" aria-label="Operador de ${escapar(c.etiqueta)}">
         ${sel < 0 && !mano ? `<option value="" selected>Por definir</option>` : ""}
         ${ops.map((o, j) => `<option value="${j}" ${j === sel ? "selected" : ""}>${escapar(o.operador)}${o.servicio ? ` · ${escapar(o.servicio)}` : ""}</option>`).join("")}
@@ -321,12 +321,33 @@ function itnHtmlComp(s) {
   }).join("");
   const venta = itnSubtotal(s);
   return `<details class="itn-comp" ${s.compAbierto ? "open" : ""}>
-    <summary><strong>Operadores (${s.componentes.length})</strong> <span class="itn-ayuda">Solo personal, el cliente no los ve</span>${sinOp ? `<span class="itn-aviso">${sinOp} por definir</span>` : ""}</summary>
+    <summary><strong>Operadores (${s.componentes.length})</strong> <span class="itn-ayuda">Solo personal, el cliente no los ve</span><span class="itn-aviso" data-itn-pend>${itnPendComp(s)}</span></summary>
     <div class="itn-comp-cuerpo">${filas}
       ${conCosto ? `<div class="itn-comp-tot"><span>Costo${r.faltan.length ? " parcial" : ""} (con IVA): <strong>${itdUSD(r.total)}</strong></span>
         ${s.moneda === "USD" && venta ? `<span class="${venta - r.total <= 0 ? "itn-aviso-rojo" : ""}">Ganancia${r.faltan.length ? " sin contar lo que falta" : ""}: <strong>${itdUSD(venta - r.total)}</strong></span>` : ""}
         ${r.faltan.length ? `<span class="itn-aviso">Falta costo: ${escapar(r.faltan.join(", "))}</span>` : ""}</div>` : ""}
     </div></details>`;
+}
+const itnPendComp = (s) => {
+  const op = s.componentes.filter((c) => !c.operador).length, p = s.componentes.filter((c) => !c.orden).length;
+  return [op ? `${op} por definir` : "", p ? `${p} sin Nº de orden` : ""].filter(Boolean).join(" · ");
+};
+// Avisos de los operadores sin redibujar (para pasar de un número a otro con Tab)
+function itnAvisosComp(s) {
+  const el = document.querySelector(`.itn-serv[data-k="${s.k}"] .itn-comp`);
+  if (!el) return;
+  el.querySelector("[data-itn-pend]").textContent = itnPendComp(s);
+  el.querySelectorAll("[data-c]").forEach((f) => {
+    const e = itnErrorPComp(s.componentes[f.dataset.c]), caja = f.querySelector(".itn-p-caja");
+    caja.classList.toggle("itn-error", !!e); caja.title = e;
+  });
+  itnRefrescarServ(s);
+}
+// Nº del itinerario donde ya se usa ese P (servicio u operador de un paquete), o vacío
+async function itnPUsado(orden, servicioId) {
+  const { data, error } = await db.rpc("itinerario_p_usado", { p_orden: "P" + orden.padStart(5, "0"), p_servicio: servicioId });
+  if (error) console.error("Nº de orden:", error);
+  return data || "";
 }
 // Redibuja solo tarifa y operadores (al cambiar las personas o el precio no se pierde el foco)
 function itnRefrescarPaquete(s, conTarifa) {
@@ -361,12 +382,20 @@ function itnTotales() {
   return t;
 }
 
+// Cuántas veces aparece un Nº P en este itinerario (servicios y operadores de los paquetes)
+const itnVecesP = (n) => itn.ed.servicios.flatMap((x) => x.paquete_id ? x.componentes.map((c) => c.orden) : [x.orden])
+  .filter((o) => o && o.padStart(5, "0") === n.padStart(5, "0")).length;
+const itnErrorPComp = (c) => !c.orden ? "" : itnVecesP(c.orden) > 1 ? "Nº de orden repetido en este itinerario" : c.pLibre === false ? "Nº de orden ya usado en otro itinerario" : "";
+
 // Problemas que impiden guardar (por servicio y generales)
 function itnProblemas(s) {
   const f = [];
   const ed = itn.ed;
-  if (!/^\d{1,5}$/.test(s.orden)) f.push("Nº de orden: escribe los números después de la P");
-  else if (ed.servicios.some((x) => x !== s && x.orden.padStart(5, "0") === s.orden.padStart(5, "0"))) f.push("Nº de orden repetido en este itinerario");
+  if (s.paquete_id) {   // un paquete no tiene P propio: lo lleva cada operador (puede quedar pendiente)
+    s.componentes.forEach((c) => { const e = itnErrorPComp(c); if (e) f.push(`${c.etiqueta}: ${e}`); });
+  }
+  else if (!/^\d{1,5}$/.test(s.orden)) f.push("Nº de orden: escribe los números después de la P");
+  else if (itnVecesP(s.orden) > 1) f.push("Nº de orden repetido en este itinerario");
   else if (s.pLibre === false) f.push("Nº de orden ya usado en otro itinerario");
   if (!s.fecha) f.push("la fecha");
   else if (!s.id || s.fecha !== s.fechaGuardada) {
@@ -481,10 +510,10 @@ function itnHtmlServ(s) {
   return `
   <section class="itn-card itn-serv ${estadoClase}" data-k="${s.k}">
     <div class="itn-fila itn-fila-cab">
-      <label class="itn-p">Nº de orden
+      ${s.paquete_id ? `<div class="itn-campo itn-p"><span>Nº de orden</span><span class="itn-ayuda">Uno por operador: se escriben abajo, en «Operadores»</span></div>` : `<label class="itn-p">Nº de orden
         <span class="itn-p-caja ${s.orden && (probs.some((p) => p.startsWith("Nº")) ) ? "itn-error" : ""}"><span>P</span><input inputmode="numeric" maxlength="5" data-itn-s="orden" value="${escapar(s.orden)}" placeholder="Ej.: 01234" aria-label="Número de orden: hasta 5 números, se completa con ceros"></span>
         <span class="itn-ayuda" data-itn-pmsg>${s.pLibre === true ? "✓ Disponible" : ""}</span>
-      </label>
+      </label>`}
       <label class="itn-fecha">Fecha del servicio<input type="date" data-itn-s="fecha" value="${escapar(s.fecha)}" min="${s.id && s.fecha === s.fechaGuardada ? "" : (itn.ed.inicioGuardado && !s.id && itn.ed.inicioGuardado > itnHoy() ? itn.ed.inicioGuardado : itnHoy())}"></label>
       <div class="itn-campo">Estado ${seg("estado", s.estado, ITN_ESTADOS, "Estado del servicio")}</div>
     </div>
@@ -583,7 +612,7 @@ function itnRefrescarServ(s) {
   const f = el.querySelector("[data-itn-faltas]");
   f.hidden = !probs.length;
   f.textContent = `Revisa: ${probs.join(" · ")}`;
-  el.querySelector(".itn-p-caja").classList.toggle("itn-error", !!s.orden && probs.some((p) => p.startsWith("Nº")));
+  el.querySelector(".itn-fila-cab .itn-p-caja")?.classList.toggle("itn-error", !!s.orden && probs.some((p) => p.startsWith("Nº")));
   itnPintarResumen();
 }
 function itnRepintarServ(s, enfocar = null) {
@@ -625,11 +654,9 @@ function itnMarcarCambio(s, campo, input) {
 async function itnRevisarP(s) {
   s.pLibre = null;
   if (!/^\d{1,5}$/.test(s.orden)) return;
-  const p = "P" + s.orden.padStart(5, "0");
-  let q = db.from("itinerario_servicios").select("id, itinerario_id").eq("orden_p", p).limit(1);
-  const { data } = await q;
-  const otro = (data || []).find((x) => x.id !== s.id);
-  s.pLibre = !otro;
+  const orden = s.orden, usado = await itnPUsado(orden, s.id);
+  if (s.orden !== orden) return;   // siguió escribiendo
+  s.pLibre = !usado;
   const el = document.querySelector(`.itn-serv[data-k="${s.k}"] [data-itn-pmsg]`);
   if (el) { el.textContent = s.pLibre ? "✓ Disponible" : ""; el.classList.toggle("itn-aviso-rojo", !s.pLibre); }
   itnRefrescarServ(s);
@@ -643,7 +670,7 @@ function itnPayload() {
     propiedad_id: ed.propOtra ? null : ed.propiedad_id, propiedad_texto: ed.propOtra ? ed.propiedad_texto.trim() : null,
     prepago_usd: itnNum(ed.prepago_usd), prepago_crc: itnNum(ed.prepago_crc),
     servicios: ed.servicios.map((s) => ({
-      id: s.id, orden_p: "P" + String(s.orden).padStart(5, "0"), fecha: s.fecha, hora: s.hora || null, estado: s.estado,
+      id: s.id, orden_p: s.paquete_id ? null : "P" + String(s.orden).padStart(5, "0"), fecha: s.fecha, hora: s.hora || null, estado: s.estado,
       servicio_id: s.manual ? null : s.servicio_id, servicio_nombre: s.servicio_nombre.trim(),
       operador_nombre: s.operador_nombre.trim() || null, operador_manual: s.manual || s.operador_manual,
       tarifa_modo: s.tarifa_modo, moneda: s.moneda,
@@ -653,7 +680,7 @@ function itnPayload() {
       precio_estudiante: s.estudiantes == null ? 0 : itnNum(s.precio_estudiante), precio_senior: s.senior == null ? 0 : itnNum(s.precio_senior),
       precio_servicio: itnNum(s.precio_servicio),
       paquete_id: s.paquete_id || null, incluye: s.paquete_id ? s.incluye : null,
-      componentes: s.paquete_id ? s.componentes.map((c) => ({ etiqueta: c.etiqueta, servicio_id: c.servicio_id || null, servicio: c.servicio || null, operador: (c.operador || "").trim() || null, costo: c.costo ?? null, cobro: c.cobro || null })) : null,
+      componentes: s.paquete_id ? s.componentes.map((c) => ({ etiqueta: c.etiqueta, orden_p: c.orden ? "P" + c.orden.padStart(5, "0") : null, servicio_id: c.servicio_id || null, servicio: c.servicio || null, operador: (c.operador || "").trim() || null, costo: c.costo ?? null, cobro: c.cobro || null })) : null,
       transporte: !!s.transporte, pickup_lugar: s.transporte ? s.pickup_lugar : null, pickup_hora: s.transporte ? s.pickup_hora || null : null,
       dropoff_lugar: s.transporte ? s.dropoff_lugar : null, notas: s.notaAbierta ? s.notas : null
     }))
@@ -665,7 +692,7 @@ async function itnGuardar() {
   const conProb = itn.ed.servicios.filter((s) => itnProblemas(s).length);
   if (gen.length || conProb.length) {
     itnRepintarServicios();
-    avisar(`Revisa antes de guardar: ${[...gen, conProb.length ? `servicios ${conProb.map((s) => "P" + (s.orden || "?")).join(", ")}` : ""].filter(Boolean).join(" · ")}`, "error");
+    avisar(`Revisa antes de guardar: ${[...gen, conProb.length ? `servicios ${conProb.map((s) => s.paquete_id ? s.servicio_nombre : "P" + (s.orden || "?")).join(", ")}` : ""].filter(Boolean).join(" · ")}`, "error");
     document.querySelector(".itn-serv .itn-faltas:not([hidden])")?.scrollIntoView({ behavior: "smooth", block: "center" });
     return false;
   }
@@ -824,7 +851,7 @@ $("itnContenido").addEventListener("click", async (e) => {
     if (acc === "nota") { s.notaAbierta = true; return itnRepintarServ(s, "textarea"); }
     if (acc === "quitar-nota") { s.notaAbierta = false; s.notas = ""; return itnRepintarServ(s); }
     if (acc === "duplicar") {
-      const c = { ...s, k: ++itn.sec, id: null, orden: "", pLibre: null, fechaGuardada: null, editados: new Set(s.editados), componentes: s.componentes.map((x) => ({ ...x })) };
+      const c = { ...s, k: ++itn.sec, id: null, orden: "", pLibre: null, fechaGuardada: null, editados: new Set(s.editados), componentes: s.componentes.map((x) => ({ ...x, orden: "", pLibre: null })) };
       if (c.fecha && c.fecha < itnHoy()) c.fecha = itnHoy();
       itn.ed.servicios.splice(itn.ed.servicios.indexOf(s) + 1, 0, c);
       itnRepintarServicios();
@@ -873,6 +900,12 @@ $("itnContenido").addEventListener("input", (e) => {
     itn.sucio = true;
     itnPintarResumen();
     return;
+  }
+  if (t.dataset.itnComp === "orden") {
+    const s = itnServ(t.closest(".itn-serv").dataset.k), c = s.componentes[t.closest("[data-c]").dataset.c];
+    t.value = t.value.replace(/\D/g, "").slice(0, 5);
+    c.orden = t.value; c.pLibre = null; itn.sucio = true;
+    return itnAvisosComp(s);
   }
   if (t.dataset.itnS) {
     const s = itnServ(t.closest(".itn-serv")?.dataset.k);
@@ -931,8 +964,16 @@ $("itnContenido").addEventListener("change", async (e) => {
   itn.sucio = true;
   if (t.dataset.itnComp) {   // operador de una parte del paquete
     const c = s.componentes[Number(t.closest("[data-c]").dataset.c)];
-    if (t.dataset.itnComp === "operador") c.operador = t.value.trim();
-    else if (t.value === "otro") Object.assign(c, paqOpcion(null), { mano: true });
+    if (t.dataset.itnComp === "operador") { c.operador = t.value.trim(); return itnAvisosComp(s); }
+    if (t.dataset.itnComp === "orden") {   // 1236 → 01236 y se revisa que no esté usado
+      if (c.orden) {
+        t.value = c.orden = c.orden.padStart(5, "0");
+        const orden = c.orden, usado = await itnPUsado(orden, s.id);
+        if (c.orden === orden) c.pLibre = !usado;
+      }
+      return itnAvisosComp(s);
+    }
+    if (t.value === "otro") Object.assign(c, paqOpcion(null), { mano: true });
     else {
       const o = paqPorId(s.paquete_id)?.componentes.find((d) => d.etiqueta === c.etiqueta)?.opciones[Number(t.value)];
       if (o) Object.assign(c, paqOpcion(o), { mano: false });

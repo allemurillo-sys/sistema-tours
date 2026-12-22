@@ -73,7 +73,7 @@ function itdServicioHTML(s, corte = true) {
   return `
     <div class="itd-svc"${corte ? " data-corte" : ""}>
       <div class="itd-svc-cab">
-        <div class="itd-svc-id"><strong>${itdEsc(s.orden_p)}</strong><span class="itd-chip ${est.c}"><span class="itd-dot"></span>${est.t}</span></div>
+        <div class="itd-svc-id">${s.orden_p ? `<strong>${itdEsc(s.orden_p)}</strong>` : ""}<span class="itd-chip ${est.c}"><span class="itd-dot"></span>${est.t}</span></div>
         <div class="itd-sub">Subtotal <strong>${itdMonto(s.moneda, s.subtotal)}</strong></div>
       </div>
       <div class="itd-svc-nombre">${itdEsc(s.servicio)}</div>
