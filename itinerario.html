@@ -26,44 +26,52 @@
   </style>
 </head>
 <body>
-  <div id="itp"><p class="itp-msg">Cargando tu itinerario…</p></div>
+  <div id="itp"><p class="itp-msg">Cargando… / Loading…</p></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js?v=16"></script>
-  <script src="itinerario-doc.js?v=3"></script>
+  <script src="itinerario-doc.js?v=4"></script>
   <script>
     // Página del cliente: solo lectura (número + token del enlace que le envió la empresa)
     (async () => {
       const raiz = document.getElementById("itp");
       const q = new URLSearchParams(location.search);
-      const numero = q.get("n"), token = q.get("t");
+      const numero = q.get("n"), token = q.get("t"), idioma = q.get("l") === "en" ? "en" : "es";
+      const T = idioma === "en" ? {
+        no: "Itinerary not available", noTxt: "This link is not valid or is no longer active. Write to us and we will gladly send you a new one.",
+        doc: "Itinerary", pdf: "Download PDF", jpg: "Download image", imp: "Print", prep: "Preparing…", err: "The file could not be created. Try again or use Print."
+      } : {
+        no: "Itinerario no disponible", noTxt: "El enlace no es válido o ya no está activo. Escríbenos y con gusto te enviamos uno nuevo.",
+        doc: "Itinerario", pdf: "Descargar PDF", jpg: "Descargar imagen", imp: "Imprimir", prep: "Preparando…", err: "No se pudo generar el archivo. Intenta de nuevo o usa Imprimir."
+      };
+      document.documentElement.lang = idioma;
       const noDisponible = () => {
-        raiz.innerHTML = `<div class="itp-msg"><h1>Itinerario no disponible</h1><p>El enlace no es válido o ya no está activo. Escríbenos y con gusto te enviamos uno nuevo.</p></div>`;
+        raiz.innerHTML = `<div class="itp-msg"><h1>${T.no}</h1><p>${T.noTxt}</p></div>`;
       };
       if (!numero || !/^[0-9a-f-]{36}$/i.test(token || "")) return noDisponible();
       try {
         const db = supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseKey, { auth: { persistSession: false } });
         const { data, error } = await db.rpc("ver_itinerario", { p_numero: numero, p_token: token });
         if (error || !data) return noDisponible();
-        document.title = `Itinerario ${data.numero} | The House of Tours`;
+        document.title = `${T.doc} ${data.numero} | The House of Tours`;
         raiz.innerHTML = `
           <div class="itp-barra">
-            <strong>Itinerario ${itdEsc(data.numero)}</strong>
+            <strong>${T.doc} ${itdEsc(data.numero)}</strong>
             <div class="itp-botones">
-              <button type="button" class="prim" data-f="pdf">Descargar PDF</button>
-              <button type="button" data-f="jpg">Descargar imagen</button>
-              <button type="button" data-f="imprimir">Imprimir</button>
+              <button type="button" class="prim" data-f="pdf">${T.pdf}</button>
+              <button type="button" data-f="jpg">${T.jpg}</button>
+              <button type="button" data-f="imprimir">${T.imp}</button>
             </div>
           </div>
-          <div class="itp-hoja itd-pantalla">${itdHTML(data)}</div>`;
+          <div class="itp-hoja itd-pantalla">${itdHTML(data, idioma)}</div>`;
         raiz.querySelector(".itp-botones").addEventListener("click", async (e) => {
           const b = e.target.closest("button[data-f]");
           if (!b) return;
           if (b.dataset.f === "imprimir") return window.print();
           const texto = b.textContent;
-          b.disabled = true; b.textContent = "Preparando…";
-          try { await itdExportar(data, b.dataset.f); }
-          catch (err) { console.error(err); alert("No se pudo generar el archivo. Intenta de nuevo o usa Imprimir."); }
+          b.disabled = true; b.textContent = T.prep;
+          try { await itdExportar(data, b.dataset.f, idioma); }
+          catch (err) { console.error(err); alert(T.err); }
           finally { b.disabled = false; b.textContent = texto; }
         });
       } catch (err) {

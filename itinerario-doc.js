@@ -9,32 +9,51 @@ const itdEsc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;"
 const itdUSD = (n) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(Number(n) || 0);
 const itdCRC = (n) => "₡" + (Math.round((Number(n) || 0) * 100) / 100).toLocaleString("es-CR", { maximumFractionDigits: 2 });
 const itdMonto = (moneda, n) => (moneda === "CRC" ? itdCRC(n) : itdUSD(n));
-const ITD_ESTADO = {
-  cotizado: { t: "Cotizado", c: "itd-cot" },
-  proceso: { t: "Proceso", c: "itd-pro" },
-  confirmado: { t: "Confirmado", c: "itd-con" }
-};
-const ITD_PERSONAS = [
-  ["adultos", "precio_adulto", "Adulto", "Adultos"],
-  ["ninos", "precio_nino", "Niño", "Niños"],
-  ["estudiantes", "precio_estudiante", "Estudiante", "Estudiantes"],
-  ["senior", "precio_senior", "Senior", "Senior"]
-];
+const ITD_ESTADO = { cotizado: "itd-cot", proceso: "itd-pro", confirmado: "itd-con" };
+const ITD_PERSONAS = [["adultos", "precio_adulto"], ["ninos", "precio_nino"], ["estudiantes", "precio_estudiante"], ["senior", "precio_senior"]];
 
-function itdFechaLarga(f) {
-  const t = new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDateString("es-CR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+// Textos fijos del documento en cada idioma
+const ITD_TX = {
+  es: {
+    region: "es-CR", titulo: "Itinerario de servicios", archivo: "Itinerario", creacion: "Fecha de creación", cliente: "Cliente", propiedad: "Propiedad",
+    estado: { cotizado: "Cotizado", proceso: "Proceso", confirmado: "Confirmado" },
+    personas: { adultos: ["Adulto", "Adultos"], ninos: ["Niño", "Niños"], estudiantes: ["Estudiante", "Estudiantes"], senior: ["Senior", "Senior"] },
+    proveedor: "Proveedor", hora: "Hora", en: "en", tarifaServicio: "Tarifa por servicio", porPersona: "por persona", incluye: "Incluye", nota: "Nota",
+    servicios: "Servicios reservados", total: "Total del itinerario", prepagos: "Prepagos", saldo: "Saldo pendiente", sinSaldo: "Sin saldo", elaborado: "Elaborado por", cedula: "Cédula", pagina: "Página", de: "de",
+    cuenta: (n, e) => (e === "proceso" ? `${n} en proceso` : `${n} ${e}${n === 1 ? "" : "s"}`),
+    legal: "Este itinerario es informativo y no es una factura. Los servicios marcados como Cotizado o Proceso aún no están confirmados con el proveedor."
+  },
+  en: {
+    region: "en-US", titulo: "Service itinerary", archivo: "Itinerary", creacion: "Date created", cliente: "Guest", propiedad: "Property",
+    estado: { cotizado: "Quoted", proceso: "In process", confirmado: "Confirmed" },
+    personas: { adultos: ["Adult", "Adults"], ninos: ["Child", "Children"], estudiantes: ["Student", "Students"], senior: ["Senior", "Seniors"] },
+    proveedor: "Provider", hora: "Time", en: "at", tarifaServicio: "Rate per service", porPersona: "per person", incluye: "Includes", nota: "Note",
+    servicios: "Services", total: "Itinerary total", prepagos: "Prepayments", saldo: "Balance due", sinSaldo: "Paid in full", elaborado: "Prepared by", cedula: "ID", pagina: "Page", de: "of",
+    cuenta: (n, e) => `${n} ${{ cotizado: "quoted", proceso: "in process", confirmado: "confirmed" }[e]}`,
+    legal: "This itinerary is for information only and is not an invoice. Services marked as Quoted or In process are not yet confirmed with the provider."
+  }
+};
+const itdIdioma = (i) => (i === "en" ? "en" : "es");
+// Texto escrito por el personal: en inglés usa su traducción guardada y, si no hay, el original
+const itdTexto = (s, campo, idioma) => (idioma === "en" && s.en?.[campo]) || s[campo];
+
+function itdFechaLarga(f, idioma) {
+  const t = new Date(`${String(f).slice(0, 10)}T12:00:00`).toLocaleDateString(ITD_TX[itdIdioma(idioma)].region, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
-function itdFechaCreacion(ts) {
+function itdFechaCreacion(ts, idioma) {
   const d = new Date(ts);
   const p = (n) => String(n).padStart(2, "0");
+  // En inglés el mes va con letras: 12/11 se lee distinto en cada país
+  if (idioma === "en") return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · ${p(d.getHours())}:${p(d.getMinutes())}`;
   return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} · ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 // Personas como texto: "2 Adultos, 1 Niño"
-function itdPersonasTexto(s) {
+function itdPersonasTexto(s, idioma) {
+  const P = ITD_TX[itdIdioma(idioma)].personas;
   return ITD_PERSONAS.filter(([k]) => Number(s[k]) > 0)
-    .map(([k, , uno, varios]) => `${s[k]} ${Number(s[k]) === 1 ? uno : varios}`).join(", ");
+    .map(([k]) => `${s[k]} ${P[k][Number(s[k]) === 1 ? 0 : 1]}`).join(", ");
 }
 
 // Totales por moneda, conteo por estado, prepagos y saldo
@@ -51,41 +70,44 @@ function itdTotales(doc) {
   return t;
 }
 
-function itdServicioHTML(s, corte = true) {
-  const est = ITD_ESTADO[s.estado] || ITD_ESTADO.cotizado;
-  const linea1 = [s.proveedor ? `Proveedor: ${itdEsc(s.proveedor)}` : "", s.hora ? `Hora: ${itdEsc(s.hora)}` : ""].filter(Boolean);
+function itdServicioHTML(s, corte = true, idioma = "es") {
+  const L = ITD_TX[itdIdioma(idioma)];
+  const estado = ITD_ESTADO[s.estado] ? s.estado : "cotizado";
+  const incluye = itdTexto(s, "incluye", idioma), notas = itdTexto(s, "notas", idioma);
+  const linea1 = [s.proveedor ? `${L.proveedor}: ${itdEsc(s.proveedor)}` : "", s.hora ? `${L.hora}: ${itdEsc(s.hora)}` : ""].filter(Boolean);
   let linea2 = "";
   if (s.transporte) {
-    const pu = s.pickup_lugar ? `Pick up${s.pickup_hora ? " " + itdEsc(s.pickup_hora) : ""} en ${itdEsc(s.pickup_lugar)}` : (s.pickup_hora ? `Pick up ${itdEsc(s.pickup_hora)}` : "");
-    const dr = s.dropoff_lugar ? `Drop off en ${itdEsc(s.dropoff_lugar)}` : "";
+    const pu = s.pickup_lugar ? `Pick up${s.pickup_hora ? " " + itdEsc(s.pickup_hora) : ""} ${L.en} ${itdEsc(s.pickup_lugar)}` : (s.pickup_hora ? `Pick up ${itdEsc(s.pickup_hora)}` : "");
+    const dr = s.dropoff_lugar ? `Drop off ${L.en} ${itdEsc(s.dropoff_lugar)}` : "";
     linea2 = [pu, dr].filter(Boolean).join(" · ");
   }
   let precios;
   if (s.tarifa_modo === "servicio") {
-    const pers = itdPersonasTexto(s);
-    precios = `<div class="itd-ln"><span>Tarifa por servicio${pers ? ` (${itdEsc(pers)})` : ""}</span><span>${itdMonto(s.moneda, s.precio_servicio)}</span></div>`;
+    const pers = itdPersonasTexto(s, idioma);
+    precios = `<div class="itd-ln"><span>${L.tarifaServicio}${pers ? ` (${itdEsc(pers)})` : ""}</span><span>${itdMonto(s.moneda, s.precio_servicio)}</span></div>`;
   } else {
-    precios = ITD_PERSONAS.filter(([k]) => Number(s[k]) > 0).map(([k, pk, uno, varios]) => {
+    precios = ITD_PERSONAS.filter(([k]) => Number(s[k]) > 0).map(([k, pk]) => {
       const n = Number(s[k]);
-      return `<div class="itd-ln"><span>${n} ${n === 1 ? uno : varios} × ${itdMonto(s.moneda, s[pk])} por persona</span><span>${itdMonto(s.moneda, n * Number(s[pk]))}</span></div>`;
+      return `<div class="itd-ln"><span>${n} ${L.personas[k][n === 1 ? 0 : 1]} × ${itdMonto(s.moneda, s[pk])} ${L.porPersona}</span><span>${itdMonto(s.moneda, n * Number(s[pk]))}</span></div>`;
     }).join("");
   }
   return `
     <div class="itd-svc"${corte ? " data-corte" : ""}>
       <div class="itd-svc-cab">
-        <div class="itd-svc-id">${s.orden_p ? `<strong>${itdEsc(s.orden_p)}</strong>` : ""}<span class="itd-chip ${est.c}"><span class="itd-dot"></span>${est.t}</span></div>
+        <div class="itd-svc-id">${s.orden_p ? `<strong>${itdEsc(s.orden_p)}</strong>` : ""}<span class="itd-chip ${ITD_ESTADO[estado]}"><span class="itd-dot"></span>${L.estado[estado]}</span></div>
         <div class="itd-sub">Subtotal <strong>${itdMonto(s.moneda, s.subtotal)}</strong></div>
       </div>
-      <div class="itd-svc-nombre">${itdEsc(s.servicio)}</div>
-      ${s.incluye ? `<div class="itd-svc-det">Incluye: ${itdEsc(s.incluye)}</div>` : ""}
+      <div class="itd-svc-nombre">${itdEsc(itdTexto(s, "servicio", idioma))}</div>
+      ${incluye ? `<div class="itd-svc-det">${L.incluye}: ${itdEsc(incluye)}</div>` : ""}
       ${linea1.length || linea2 ? `<div class="itd-svc-det">${linea1.join(" · ")}${linea2 ? `${linea1.length ? "<br>" : ""}${linea2}` : ""}</div>` : ""}
       <div class="itd-precios">${precios}</div>
-      ${s.notas ? `<div class="itd-nota"><strong>Nota:</strong> ${itdEsc(s.notas)}</div>` : ""}
+      ${notas ? `<div class="itd-nota"><strong>${L.nota}:</strong> ${itdEsc(notas)}</div>` : ""}
     </div>`;
 }
 
 // HTML completo del documento (raíz .itd)
-function itdHTML(doc) {
+function itdHTML(doc, idioma = "es") {
+  const L = ITD_TX[itdIdioma(idioma)];
   const dias = [];
   doc.servicios.forEach((s) => {
     const ult = dias[dias.length - 1];
@@ -94,41 +116,37 @@ function itdHTML(doc) {
   });
   const t = itdTotales(doc);
   const e = doc.empresa || {};
-  const estados = [
-    t.estados.confirmado ? `${t.estados.confirmado} ${t.estados.confirmado === 1 ? "confirmado" : "confirmados"}` : "",
-    t.estados.proceso ? `${t.estados.proceso} en proceso` : "",
-    t.estados.cotizado ? `${t.estados.cotizado} ${t.estados.cotizado === 1 ? "cotizado" : "cotizados"}` : ""
-  ].filter(Boolean).join(" · ");
+  const estados = ["confirmado", "proceso", "cotizado"].filter((k) => t.estados[k]).map((k) => L.cuenta(t.estados[k], k)).join(" · ");
   const total = [t.USD || !t.CRC ? `<div class="itd-grande">${itdUSD(t.USD)}</div>` : "", t.CRC ? `<div class="${t.USD ? "itd-medio" : "itd-grande"}">${t.USD ? "+ " : ""}${itdCRC(t.CRC)}</div>` : ""].join("");
   const prepago = [t.preUSD || !t.preCRC ? itdUSD(t.preUSD) : "", t.preCRC ? itdCRC(t.preCRC) : ""].filter(Boolean).join(" · ");
   const saldo = [t.saldoUSD ? itdUSD(t.saldoUSD) : "", t.saldoCRC ? itdCRC(t.saldoCRC) : ""].filter(Boolean).join(" · ");
-  const datosEmpresa = [e.nombre_legal, e.cedula ? `Cédula ${e.cedula}` : "", e.direccion, e.movil, e.correo].filter(Boolean).map(itdEsc).join(" · ");
+  const datosEmpresa = [e.nombre_legal, e.cedula ? `${L.cedula} ${e.cedula}` : "", e.direccion, e.movil, e.correo].filter(Boolean).map(itdEsc).join(" · ");
   return `
-  <div class="itd">
+  <div class="itd" lang="${itdIdioma(idioma)}">
     <div class="itd-cab" data-corte>
       ${e.logo ? `<img class="itd-logo" src="${itdEsc(e.logo)}" alt="${itdEsc(e.nombre_legal || "The House of Tours")}" crossorigin="anonymous">` : `<div class="itd-marca">The House of Tours</div>`}
-      <div class="itd-creado"><div class="itd-lbl">Fecha de creación</div><div class="itd-creado-v">${itdFechaCreacion(doc.creado_en)}</div></div>
+      <div class="itd-creado"><div class="itd-lbl">${L.creacion}</div><div class="itd-creado-v">${itdFechaCreacion(doc.creado_en, idioma)}</div></div>
     </div>
-    <h1 class="itd-titulo">Itinerario de servicios</h1>
+    <h1 class="itd-titulo">${L.titulo}</h1>
     <div class="itd-cliente">
-      <div><div class="itd-lbl">Cliente</div><div class="itd-val">${itdEsc(doc.cliente)}</div></div>
-      <div><div class="itd-lbl">Propiedad</div><div class="itd-val">${itdEsc(doc.propiedad || "—")}</div></div>
+      <div><div class="itd-lbl">${L.cliente}</div><div class="itd-val">${itdEsc(doc.cliente)}</div></div>
+      <div><div class="itd-lbl">${L.propiedad}</div><div class="itd-val">${itdEsc(doc.propiedad || "—")}</div></div>
     </div>
     ${dias.map((d) => `
       <div class="itd-dia">
-        <h2 class="itd-dia-t" data-corte>${itdFechaLarga(d.fecha)}</h2>
-        ${d.lista.map((s, i) => itdServicioHTML(s, i > 0)).join("")}
+        <h2 class="itd-dia-t" data-corte>${itdFechaLarga(d.fecha, idioma)}</h2>
+        ${d.lista.map((s, i) => itdServicioHTML(s, i > 0, idioma)).join("")}
       </div>`).join("")}
     <div class="itd-pie" data-corte>
       <div class="itd-pie-grid">
-        <div><div class="itd-lbl">Servicios reservados</div><div class="itd-grande">${t.n}</div><div class="itd-peq">${estados}</div></div>
-        <div><div class="itd-lbl">Total del itinerario</div>${total}</div>
-        <div><div class="itd-lbl">Prepagos</div><div class="itd-grande">${prepago}</div></div>
+        <div><div class="itd-lbl">${L.servicios}</div><div class="itd-grande">${t.n}</div><div class="itd-peq">${estados}</div></div>
+        <div><div class="itd-lbl">${L.total}</div>${total}</div>
+        <div><div class="itd-lbl">${L.prepagos}</div><div class="itd-grande">${prepago}</div></div>
       </div>
-      ${saldo ? `<div class="itd-saldo"><span>Saldo pendiente</span><strong>${saldo}</strong></div>` : `<div class="itd-saldo itd-pagado"><span>Saldo pendiente</span><strong>Sin saldo</strong></div>`}
-      <div class="itd-elab">Elaborado por: <strong>${itdEsc(doc.elaborado_por || "")}</strong></div>
+      ${saldo ? `<div class="itd-saldo"><span>${L.saldo}</span><strong>${saldo}</strong></div>` : `<div class="itd-saldo itd-pagado"><span>${L.saldo}</span><strong>${L.sinSaldo}</strong></div>`}
+      <div class="itd-elab">${L.elaborado}: <strong>${itdEsc(doc.elaborado_por || "")}</strong></div>
     </div>
-    <div class="itd-legal" data-corte>Este itinerario es informativo y no es una factura. Los servicios marcados como Cotizado o Proceso aún no están confirmados con el proveedor.${datosEmpresa ? `<br>${datosEmpresa}` : ""}</div>
+    <div class="itd-legal" data-corte>${L.legal}${datosEmpresa ? `<br>${datosEmpresa}` : ""}</div>
   </div>`;
 }
 
@@ -153,11 +171,12 @@ function itdCargarLibrerias() {
 }
 
 // Devuelve una lista de lienzos (uno por página carta)
-async function itdPaginas(doc) {
+async function itdPaginas(doc, idioma = "es") {
+  const L = ITD_TX[itdIdioma(idioma)];
   await itdCargarLibrerias();
   const caja = document.createElement("div");
   caja.className = "itd-exportar";
-  caja.innerHTML = itdHTML(doc);
+  caja.innerHTML = itdHTML(doc, idioma);
   document.body.appendChild(caja);
   try {
     const raiz = caja.querySelector(".itd");
@@ -200,7 +219,7 @@ async function itdPaginas(doc) {
     if (paginas.length > 1) paginas.forEach((pg, i) => {   // número de página al pie
       const cx = pg.getContext("2d");
       cx.fillStyle = "#5B6B72"; cx.font = `${12 * escala}px Karla, Segoe UI, sans-serif`; cx.textAlign = "right";
-      cx.fillText(`${doc.numero} · Página ${i + 1} de ${paginas.length}`, (ITD_HOJA.w - 56) * escala, (ITD_HOJA.h - 20) * escala);
+      cx.fillText(`${doc.numero} · ${L.pagina} ${i + 1} ${L.de} ${paginas.length}`, (ITD_HOJA.w - 56) * escala, (ITD_HOJA.h - 20) * escala);
     });
     return paginas;
   } finally {
@@ -215,9 +234,9 @@ function itdDescargar(url, nombre) {
 }
 
 // formato: "pdf" | "jpg"
-async function itdExportar(doc, formato) {
-  const paginas = await itdPaginas(doc);
-  const base = `Itinerario ${doc.numero} ${doc.cliente}`.replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim();
+async function itdExportar(doc, formato, idioma = "es") {
+  const paginas = await itdPaginas(doc, idioma);
+  const base = `${ITD_TX[itdIdioma(idioma)].archivo} ${doc.numero} ${doc.cliente}`.replace(/[^\p{L}\p{N} ._-]/gu, "").replace(/\s+/g, " ").trim();
   if (formato === "pdf") {
     const { jsPDF } = window.jspdf;
     const pdf = new jsPDF({ unit: "pt", format: "letter", orientation: "portrait" });
@@ -236,4 +255,21 @@ async function itdExportar(doc, formato) {
     }
   }
   return paginas.length;
+}
+
+// Imprime las mismas páginas carta del PDF
+async function itdImprimir(doc, idioma = "es") {
+  const paginas = await itdPaginas(doc, idioma);
+  document.getElementById("itdImpresion")?.remove();
+  const f = document.createElement("iframe");
+  f.id = "itdImpresion";
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;";
+  document.body.appendChild(f);
+  const d = f.contentDocument;
+  d.open();
+  d.write(`<!doctype html><title>${itdEsc(`${ITD_TX[itdIdioma(idioma)].archivo} ${doc.numero}`)}</title><style>@page{size:letter portrait;margin:0}body{margin:0}img{display:block;width:100%;page-break-after:always;break-after:page}img:last-child{page-break-after:auto;break-after:auto}</style>${paginas.map((p) => `<img src="${p.toDataURL("image/jpeg", 0.92)}">`).join("")}`);
+  d.close();
+  await Promise.all([...d.images].map((i) => i.decode().catch(() => {})));
+  f.contentWindow.focus();
+  f.contentWindow.print();
 }

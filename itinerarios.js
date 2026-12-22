@@ -146,7 +146,7 @@ function itnPintarLista() {
               <button type="button" class="enlace" data-itn="ver">Ver</button>
               ${elim ? `<button type="button" class="enlace" data-itn="bitacora">Bitácora</button>` : `
               <button type="button" class="enlace" data-itn="editar">Editar</button>
-              <button type="button" class="enlace" data-itn="compartir">Descargar / Enlace</button>
+              <button type="button" class="enlace" data-itn="compartir">Imprimir / Enviar</button>
               <button type="button" class="enlace peligro" data-itn="eliminar">Eliminar</button>`}
             </div></td>
           </tr>`;
@@ -468,7 +468,7 @@ function itnPintarEditor() {
       </div>
       <div class="itn-ed-botones">
         <button type="button" class="btn" data-itn="vista">Vista previa</button>
-        ${ed.id ? `<button type="button" class="btn" data-itn="compartir">Descargar / Enlace</button>` : ""}
+        ${ed.id ? `<button type="button" class="btn" data-itn="compartir">Imprimir / Enviar</button>` : ""}
         <button type="button" class="btn primario" data-itn="guardar">Guardar</button>
       </div>
     </div>
@@ -785,39 +785,89 @@ function itnDocDesdeEditor() {
   };
 }
 
-async function itnVistaPrevia(doc) {
+async function itnVistaPrevia(doc, idioma = "es", volver = null) {
   itnModal(`
-    <div class="itn-modal-cab"><h2>Vista previa</h2><button type="button" class="btn" data-itn-m="cerrar">Cerrar</button></div>
-    <div class="itn-previa itd-pantalla">${itdHTML(doc)}</div>`, "itn-ancho");
+    <div class="itn-modal-cab"><h2>Vista previa${volver ? ` en ${idioma === "en" ? "inglés" : "español"}` : ""}</h2>${volver ? `<button type="button" class="btn" data-itn-m="idioma" data-id="${volver}" data-idioma="${idioma}">← Volver</button>` : `<button type="button" class="btn" data-itn-m="cerrar">Cerrar</button>`}</div>
+    <div class="itn-previa itd-pantalla">${itdHTML(doc, idioma)}</div>`, "itn-ancho");
 }
 
-async function itnCompartir(id) {
+// ---------- Descargar / Imprimir / Enlace: primero el idioma ----------
+const ITN_CAMPOS_EN = [["servicio", "servicio_nombre", "Servicio"], ["incluye", "incluye", "Incluye"], ["notas", "notas", "Nota"]];
+
+// Textos del itinerario con su inglés: el revisado, el del Tarifario o una propuesta por revisar
+async function itnTextosEn(id) {
+  const [a, b] = await Promise.all([
+    db.from("itinerario_servicios").select("id, servicio_id, servicio_nombre, incluye, notas, traduccion_en").eq("itinerario_id", id).order("fecha").order("hora", { nullsFirst: false }).order("orden_p"),
+    db.from("itinerario_servicios").select("traduccion_en").not("traduccion_en", "is", null).order("id", { ascending: false }).limit(300)
+  ]);
+  if (a.error) { fallo(a.error, "No se pudieron leer los textos."); return null; }
+  const usados = new Map();   // lo que ya se tradujo en otros itinerarios
+  (b.data || []).forEach((x) => Object.values(x.traduccion_en || {}).forEach((t) => { if (t?.es && !usados.has(t.es)) usados.set(t.es, t.en); }));
+  const lista = [];
+  (a.data || []).forEach((s) => ITN_CAMPOS_EN.forEach(([campo, col, nombre]) => {
+    const es = s[col];
+    if (!es) return;
+    const g = s.traduccion_en?.[campo];
+    const serv = campo === "servicio" && s.servicio_id ? servicioPorId(s.servicio_id) : null;
+    const tar = serv?.nombre === es ? serv.traducciones?.en?.nombre?.trim() : "";
+    const listo = g?.es === es ? g.en : tar;
+    lista.push({ id: s.id, campo, nombre, es, en: listo || usados.get(es) || itnProponerIngles(es), listo: !!listo });
+  }));
+  return lista;
+}
+
+async function itnCompartir(id, idioma = null, editar = false) {
   const x = itn.lista.find((i) => i.id === id) || (itn.ed?.id === id ? itn.ed : null);
   const { data: it, error } = await db.from("itinerarios").select("id, numero, cliente, token, enlace_activo").eq("id", id).single();
   if (error) return fallo(error, "No se pudo abrir.");
-  const enlace = itnEnlace(it);
+  const en = idioma === "en";
+  const textos = en ? await itnTextosEn(id) : [];
+  if (!textos) return;
+  const revisar = en && (editar || textos.some((t) => !t.listo));
+  const enlace = itnEnlace(it, idioma);
+  const saludo = en ? `Hi ${it.cliente}, here is your service itinerary from The House of Tours: ${enlace}` : `Hola ${it.cliente}, este es tu itinerario de servicios de The House of Tours: ${enlace}`;
+  const asunto = en ? `Service itinerary ${it.numero} | The House of Tours` : `Itinerario de servicios ${it.numero} | The House of Tours`;
+  const cuerpo = en ? `Hi ${it.cliente},\n\nYou can view your service itinerary at this link:\n${enlace}\n\nKind regards,\nThe House of Tours` : `Hola ${it.cliente}:\n\nEn este enlace puedes ver tu itinerario de servicios:\n${enlace}\n\nSaludos,\nThe House of Tours`;
+  const datos = `data-id="${id}" data-idioma="${idioma || ""}"`;
   itnModal(`
-    <div class="itn-modal-cab"><h2>Descargar o compartir</h2><button type="button" class="btn" data-itn-m="cerrar">Cerrar</button></div>
+    <div class="itn-modal-cab"><h2>Imprimir, descargar o enviar</h2><button type="button" class="btn" data-itn-m="cerrar">Cerrar</button></div>
     <p class="nota">${escapar(it.numero)} · ${escapar(it.cliente || x?.cliente || "")}</p>
-    ${itn.ed?.id === id && itn.sucio ? `<p class="itn-faltas">Hay cambios sin guardar: la descarga y el enlace muestran lo último guardado.</p>` : ""}
+    ${itn.ed?.id === id && itn.sucio ? `<p class="itn-faltas">Hay cambios sin guardar: el documento y el enlace muestran lo último guardado.</p>` : ""}
+    <div class="itn-campo"><strong>¿En qué idioma?</strong>
+      <span class="itn-seg" role="group" aria-label="Idioma del documento">${[["es", "Español"], ["en", "Inglés"]].map(([v, t]) => `<button type="button" class="${idioma === v ? "on" : ""}" aria-pressed="${idioma === v}" data-itn-m="idioma" data-id="${id}" data-idioma="${v}">${t}</button>`).join("")}</span>
+    </div>
+    ${!idioma ? `<p class="nota">Elige el idioma para ver las opciones.</p>` : revisar ? `
+    <div class="itn-en">
+      <p>Revisa los textos en inglés. Los marcados son una propuesta del sistema: corrígelos si hace falta. Se guardan para este itinerario y no cambian el español.</p>
+      ${textos.map((t, i) => `<label>${t.nombre}: ${escapar(t.es)}${t.listo ? "" : ` <span class="itn-aviso">Por revisar</span>`}
+        ${t.campo === "servicio" ? `<input data-itn-en="${i}" value="${escapar(t.en)}" maxlength="200">` : `<textarea rows="2" data-itn-en="${i}" maxlength="600">${escapar(t.en)}</textarea>`}</label>`).join("")}
+      <button type="button" class="btn primario itn-ancho-btn" data-itn-m="guardar-en" ${datos}>Usar estos textos</button>
+    </div>` : `
+    ${en ? `<button type="button" class="enlace itn-en-editar" data-itn-m="editar-en" ${datos}>Editar los textos en inglés</button>` : ""}
     <fieldset class="itn-formato"><legend>Formato de descarga</legend>
       <label class="itn-opcion"><input type="radio" name="itnFormato" value="pdf" checked><span><strong>PDF</strong><br><span class="nota">Tamaño carta, varias páginas si hace falta</span></span></label>
       <label class="itn-opcion"><input type="radio" name="itnFormato" value="jpg"><span><strong>JPG</strong><br><span class="nota">Una imagen por página, ideal para WhatsApp</span></span></label>
     </fieldset>
-    <button type="button" class="btn primario itn-ancho-btn" data-itn-m="descargar" data-id="${id}">Descargar</button>
+    <div class="itn-doc-botones">
+      <button type="button" class="btn primario" data-itn-m="descargar" ${datos}>Descargar</button>
+      <button type="button" class="btn" data-itn-m="imprimir" ${datos}>Imprimir</button>
+      <button type="button" class="btn" data-itn-m="previa" ${datos}>Vista previa</button>
+    </div>
     <div class="itn-enlace">
-      <h3>Enlace para el cliente (solo lectura)</h3>
+      <h3>Enlace para el cliente en ${en ? "inglés" : "español"} (solo lectura)</h3>
       <label class="check-linea"><input type="checkbox" data-itn-m="enlace-activo" data-id="${id}" ${it.enlace_activo ? "checked" : ""}> Enlace activo</label>
       <div class="itn-enlace-fila" ${it.enlace_activo ? "" : "hidden"} id="itnEnlaceFila">
         <input readonly value="${escapar(enlace)}" id="itnEnlaceTxt" aria-label="Enlace del itinerario">
-        <button type="button" class="btn" data-itn-m="copiar" data-id="${id}">Copiar</button>
-        <a class="btn" href="https://wa.me/?text=${encodeURIComponent(`Hola ${it.cliente}, este es tu itinerario de servicios de The House of Tours: ${enlace}`)}" target="_blank" rel="noopener" data-itn-m="whatsapp" data-id="${id}">WhatsApp</a>
-        <a class="btn" href="mailto:?subject=${encodeURIComponent(`Itinerario de servicios ${it.numero} | The House of Tours`)}&body=${encodeURIComponent(`Hola ${it.cliente}:\n\nEn este enlace puedes ver tu itinerario de servicios:\n${enlace}\n\nSaludos,\nThe House of Tours`)}" data-itn-m="correo" data-id="${id}">Correo</a>
+        <button type="button" class="btn" data-itn-m="copiar" ${datos}>Copiar</button>
+        <a class="btn" href="https://wa.me/?text=${encodeURIComponent(saludo)}" target="_blank" rel="noopener" data-itn-m="whatsapp" ${datos}>WhatsApp</a>
+        <a class="btn" href="mailto:?subject=${encodeURIComponent(asunto)}&body=${encodeURIComponent(cuerpo)}" data-itn-m="correo" ${datos}>Correo</a>
       </div>
       <p class="nota">El cliente ve el itinerario siempre actualizado. No puede editar ni responder. Puedes desactivar el enlace en cualquier momento.</p>
-    </div>`);
+    </div>`}`);
+  itn.textosEn = textos;
+  if (idioma) $("itnModal").querySelector(revisar ? "[data-itn-en]" : `[data-itn-m="idioma"].on`)?.focus();
 }
-const itnEnlace = (it) => new URL(`itinerario.html?n=${encodeURIComponent(it.numero)}&t=${it.token}`, location.href.split(/[?#]/)[0]).href;
+const itnEnlace = (it, idioma) => new URL(`itinerario.html?n=${encodeURIComponent(it.numero)}&t=${it.token}${idioma === "en" ? "&l=en" : ""}`, location.href.split(/[?#]/)[0]).href;
 
 function itnEliminar(id) {
   const x = itn.lista.find((i) => i.id === id);
@@ -1142,7 +1192,29 @@ $("itnModal").addEventListener("click", async (e) => {
   if (!b) return;
   const accion = b.dataset.itnM;
   const id = Number(b.dataset.id);
+  const idioma = b.dataset.idioma === "en" ? "en" : "es", enIdioma = idioma === "en" ? " en inglés" : " en español";
   if (accion === "cerrar") return itnCerrarModal();
+  if (accion === "idioma") return conBoton(b, () => itnCompartir(id, idioma));
+  if (accion === "editar-en") return conBoton(b, () => itnCompartir(id, "en", true));
+  if (accion === "guardar-en") {
+    const campos = [...$("itnModal").querySelectorAll("[data-itn-en]")];
+    const vacio = campos.find((c) => !c.value.trim());
+    if (vacio) { avisar("Falta un texto en inglés.", "error"); return vacio.focus(); }
+    const porServ = new Map();
+    campos.forEach((c) => { const t = itn.textosEn[c.dataset.itnEn]; porServ.set(t.id, { ...(porServ.get(t.id) || { id: t.id }), [t.campo]: { es: t.es, en: c.value.trim() } }); });
+    return conBoton(b, async () => {
+      const { error } = await db.rpc("itinerario_traducir", { p_id: id, p_textos: [...porServ.values()] });
+      if (error) return fallo(error, "No se pudieron guardar los textos en inglés.");
+      await itnCompartir(id, "en");
+    });
+  }
+  if (accion === "previa") return conBoton(b, async () => { const d = await itnDocumento(id); if (d) itnVistaPrevia(d, idioma, id); });
+  if (accion === "imprimir") return conBoton(b, async () => {
+    const doc = await itnDocumento(id);
+    if (!doc) return;
+    try { await itdImprimir(doc, idioma); db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Imprimió${enIdioma}` }).then(() => {}); }
+    catch (err) { fallo(err, "No se pudo preparar la impresión."); }
+  });
   if (accion === "descargar") {
     const formato = $("itnModal").querySelector('input[name="itnFormato"]:checked')?.value || "pdf";
     return conBoton(b, async () => {
@@ -1150,8 +1222,8 @@ $("itnModal").addEventListener("click", async (e) => {
       if (!doc) return;
       b.textContent = "Preparando…";
       try {
-        const n = await itdExportar(doc, formato);
-        await db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Descargó ${formato.toUpperCase()}${formato === "jpg" && n > 1 ? ` (${n} imágenes)` : ""}` });
+        const n = await itdExportar(doc, formato, idioma);
+        await db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Descargó ${formato.toUpperCase()}${formato === "jpg" && n > 1 ? ` (${n} imágenes)` : ""}${enIdioma}` });
         avisar(formato === "pdf" ? "PDF descargado." : n > 1 ? `${n} imágenes descargadas.` : "Imagen descargada.");
       } catch (err) { fallo(err, "No se pudo generar el archivo."); }
       finally { b.textContent = "Descargar"; }
@@ -1160,11 +1232,11 @@ $("itnModal").addEventListener("click", async (e) => {
   if (accion === "copiar") {
     try { await navigator.clipboard.writeText($("itnEnlaceTxt").value); avisar("Enlace copiado."); }
     catch { $("itnEnlaceTxt").select(); avisar("Selecciona el enlace y cópialo con Ctrl+C.", "error"); }
-    db.rpc("itinerario_registrar", { p_id: id, p_detalle: "Copió el enlace para el cliente" });
+    db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Copió el enlace para el cliente${enIdioma}` });
     return;
   }
   if (accion === "whatsapp" || accion === "correo") {
-    db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Abrió ${accion === "whatsapp" ? "WhatsApp" : "el correo"} para enviar el enlace` });
+    db.rpc("itinerario_registrar", { p_id: id, p_detalle: `Abrió ${accion === "whatsapp" ? "WhatsApp" : "el correo"} para enviar el enlace${enIdioma}` });
     return;
   }
   if (accion === "eliminar") {

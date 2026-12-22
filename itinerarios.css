@@ -106,6 +106,13 @@
 .itn-opcion { flex-direction: row !important; align-items: flex-start; gap: 10px !important; border: 1px solid var(--linea); border-radius: 8px; padding: 10px 12px; cursor: pointer; font-weight: 400 !important; color: var(--pizarra) !important; }
 .itn-opcion input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--verde); }
 .itn-ancho-btn { width: 100%; }
+.itn-en { display: flex; flex-direction: column; gap: 12px; }
+.itn-en label { font-weight: 500; }
+.itn-en input, .itn-en textarea { font: inherit; font-size: .95rem; font-weight: 400; color: var(--pizarra); }
+.itn-modal .itn-campo { font-size: .95rem; }
+.itn-en-editar { align-self: flex-start; }
+.itn-doc-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.itn-doc-botones .primario { flex: 1 1 160px; }
 .itn-enlace { border-top: 1px solid var(--linea); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
 .itn-enlace .check-linea { flex-direction: row; align-items: center; font-weight: 500; }
 .itn-enlace-fila { display: flex; flex-wrap: wrap; gap: 8px; }
