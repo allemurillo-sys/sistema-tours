@@ -46,7 +46,7 @@ async function cargarMovimientosCaja() {
 // tiquetes La Catarata, y cierre por denominación con "queda en caja" y "a entregar".
 const CJ_DEN = {
   CRC: { titulo: "Colones (₡)", corto: "colones", billetes: [50000, 20000, 10000, 5000, 2000, 1000], monedas: [500, 100, 50, 25, 10, 5] },
-  USD: { titulo: "Dólares ($)", corto: "dólares", billetes: [100, 50, 20, 10, 5, 2, 1], monedas: [0.25, 0.1, 0.05, 0.01] }
+  USD: { titulo: "Dólares ($)", corto: "dólares", billetes: [100, 50, 20, 10, 5, 2, 1], monedas: [] }   // en Costa Rica no se aceptan monedas de dólar (21-dic-2026)
 };
 const CJ_CFG_BASE = { fondo: { CRC: 75000, USD: 100 }, tiquete: { nombre: "Tiquetes La Catarata", valor: 14.4, max: 10 } };
 const CJ_TIPOS = ["Factura pendiente de entregar", "Vale o adelanto", "Otro documento con valor"];
@@ -86,7 +86,7 @@ function htmlTablaDen(g, mon) {
   return `<div class="cj-den-caja">
     <div class="cj-den-cab"><strong>${c.titulo}</strong><span>Cantidad</span></div>
     <div class="cj-den-grupo">Billetes</div>${c.billetes.map((v) => fila(v, "billetes")).join("")}
-    <div class="cj-den-grupo">Monedas</div>${c.monedas.map((v) => fila(v, "monedas")).join("")}
+    ${c.monedas.length ? `<div class="cj-den-grupo">Monedas</div>${c.monedas.map((v) => fila(v, "monedas")).join("")}` : ""}
     <div class="cj-den-total"><strong>Total ${c.corto}</strong><strong id="cjTot-${g}-${mon}">${cjFmt(mon, cjTotal(g, mon))}</strong></div>
   </div>`;
 }
@@ -148,7 +148,7 @@ async function prepararApertura() {
 
 function htmlAperturaCaja() {
   const p = caja.ap.prev, cfg = caja.cfg, tq = cfg.tiquete;
-  const origen = !caja.den.ap.orig ? "Escriba la cantidad de billetes y monedas de cada denominación."
+  const origen = !caja.den.ap.orig ? "Escriba la cantidad de cada denominación (en dólares, solo billetes)."
     : p?.de_cierre ? `Precargado con lo que quedó al cerrar ${escapar(p.numero)}${p.cerrada_en ? ` (${escapar(fechaHora(p.cerrada_en))})` : ""}. Cuente el efectivo y corrija solo lo que cambió.`
     : `Precargado con su apertura anterior${p ? ` (${escapar(p.numero)})` : ""}. Cuente el efectivo y corrija solo lo que cambió.`;
   return `
