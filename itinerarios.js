@@ -297,6 +297,23 @@ function itnElegirPaquete(s, p) {
   if (p.componentes.some((c) => normTar(c.etiqueta).includes("transporte"))) itnActivarTransporte(s);
 }
 function itnQuitarPaquete(s) { s.paquete_id = null; s.incluye = ""; s.componentes = []; }
+// Texto «Incluye» según las partes; se rehace solo mientras nadie lo haya escrito distinto
+function itnIncluyeAuto(s) {
+  const l = s.componentes.map((c) => c.etiqueta.trim()).filter(Boolean).map((t) => (/^.[A-ZÁÉÍÓÚÑ]/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1)));
+  if (l.length < 2) return l.join("");
+  const ult = l.at(-1);
+  return `${l.slice(0, -1).join(", ")} ${/^h?i(?!e)/i.test(ult) ? "e" : "y"} ${ult}`.slice(0, 300);
+}
+function itnCambiarPartes(s, cambio) {
+  const solo = !s.incluye || s.incluye === itnIncluyeAuto(s) || s.incluye === paqPorId(s.paquete_id)?.incluye;
+  cambio();
+  if (solo) s.incluye = itnIncluyeAuto(s);
+  else avisar("Revisa el texto «Incluye»: lo habías escrito a mano y no se cambió.");
+}
+function itnPartesCambiadas(s) {
+  const n = (l) => l.map((c) => c.etiqueta).sort().join("|");
+  return n(s.componentes) !== n(paqPorId(s.paquete_id)?.componentes || []);
+}
 function itnHtmlComp(s) {
   if (!s.paquete_id) return "";
   const conCosto = tarTieneAcceso();   // los netos solo los ve quien puede ver el Tarifario
@@ -306,24 +323,39 @@ function itnHtmlComp(s) {
     const ops = (def.find((d) => d.etiqueta === c.etiqueta)?.opciones || []).map(paqOpcion);
     const igual = (o) => (c.servicio_id ? o.servicio_id === c.servicio_id : !o.servicio_id && o.operador === c.operador);
     const sel = c.mano ? -1 : ops.findIndex(igual);
-    const mano = c.mano || (sel < 0 && !!c.operador);
+    const fija = def.some((d) => d.etiqueta === c.etiqueta) && !c.nueva;   // las agregadas aquí llevan nombre propio
+    const mano = !fija || c.mano || (sel < 0 && !!c.operador);
+    const fuente = c.servicio_id ? `${c.servicio} · ${c.operador}` : c.operador || "";
+    const nombre = escapar(c.etiqueta || "servicio agregado");
     return `<div class="itn-comp-f" data-c="${i}">
-      <strong>${escapar(c.etiqueta)}</strong>
-      <span class="itn-p-caja ${itnErrorPComp(c) ? "itn-error" : ""}" title="${escapar(itnErrorPComp(c))}"><span>P</span><input inputmode="numeric" maxlength="5" data-itn-comp="orden" value="${escapar(c.orden || "")}" placeholder="Pendiente" aria-label="Número de orden de ${escapar(c.etiqueta)}"></span>
-      <select data-itn-comp="op" aria-label="Operador de ${escapar(c.etiqueta)}">
+      ${fija ? `<strong>${escapar(c.etiqueta)}</strong>` : `<input class="itn-comp-nom" data-itn-comp="etiqueta" value="${escapar(c.etiqueta)}" maxlength="60" placeholder="Ej.: Termales" aria-label="Nombre del servicio agregado">`}
+      <span class="itn-p-caja ${itnErrorPComp(c) ? "itn-error" : ""}" title="${escapar(itnErrorPComp(c))}"><span>P</span><input inputmode="numeric" maxlength="5" data-itn-comp="orden" value="${escapar(c.orden || "")}" placeholder="Pendiente" aria-label="Número de orden de ${nombre}"></span>
+      ${fija ? `<select data-itn-comp="op" aria-label="Operador de ${nombre}">
         ${sel < 0 && !mano ? `<option value="" selected>Por definir</option>` : ""}
-        ${ops.map((o, j) => `<option value="${j}" ${j === sel ? "selected" : ""}>${escapar(o.operador)}${o.servicio ? ` · ${escapar(o.servicio)}` : ""}</option>`).join("")}
-        <option value="otro" ${mano ? "selected" : ""}>Otro (escribirlo)</option>
-      </select>
-      ${mano ? `<input data-itn-comp="operador" value="${escapar(c.operador || "")}" maxlength="120" placeholder="Nombre del operador" aria-label="Operador escrito a mano">` : ""}
-      ${conCosto ? `<span class="itn-comp-costo">${total == null ? "" : itdUSD(total)} ${nota ? `<span class="itn-ayuda">${escapar(nota)}</span>` : ""}</span>` : ""}
+        ${ops.map((o, j) => `<option value="${j}" ${!mano && j === sel ? "selected" : ""}>${escapar(o.operador)}${o.servicio ? ` · ${escapar(o.servicio)}` : ""}</option>`).join("")}
+        <option value="otro" ${mano ? "selected" : ""}>Otro (buscar o escribir)</option>
+      </select>` : ""}
+      ${mano ? `<input data-itn-comp="fuente" list="itnTarifarioLista" value="${escapar(fuente)}" maxlength="320" placeholder="Busca en el Tarifario o escribe el operador" aria-label="Servicio del Tarifario u operador de ${nombre}">` : ""}
+      ${conCosto ? `<span class="itn-comp-costo" data-vivo>${total == null ? "" : itdUSD(total)} ${nota ? `<span class="itn-ayuda ${nota === "cambiado" ? "itn-aviso" : ""}">${escapar(nota)}</span>` : ""}</span>
+      <button type="button" class="enlace" data-itn-acc="comp-costo" aria-expanded="${!!c.editCosto}" aria-label="Cambiar la tarifa de ${nombre}">Cambiar</button>` : ""}
+      <button type="button" class="enlace peligro" data-itn-acc="comp-quitar" aria-label="Quitar ${nombre}">Quitar</button>
+      ${conCosto && c.editCosto ? `<div class="itn-comp-edit"><span>Tarifa que cobra el operador, con IVA si aplica:</span>
+        <span class="itn-monto"><span>$</span><input inputmode="decimal" data-itn-comp="costo" value="${c.costo ?? ""}" placeholder="0" aria-label="Tarifa de ${nombre} en dólares"></span>
+        <select data-itn-comp="cobro" aria-label="Cómo cobra ${nombre}"><option value="persona" ${c.cobro !== "grupo" ? "selected" : ""}>por persona</option><option value="grupo" ${c.cobro === "grupo" ? "selected" : ""}>por todo el grupo</option></select>
+        ${c.servicio_id ? `<button type="button" class="enlace" data-itn-acc="comp-tarifario">↺ Usar la del Tarifario</button>` : ""}</div>` : ""}
     </div>`;
   }).join("");
   const venta = itnSubtotal(s);
   return `<details class="itn-comp" ${s.compAbierto ? "open" : ""}>
     <summary><strong>Operadores (${s.componentes.length})</strong> <span class="itn-ayuda">Solo personal, el cliente no los ve</span><span class="itn-aviso" data-itn-pend>${itnPendComp(s)}</span></summary>
     <div class="itn-comp-cuerpo">${filas}
-      ${conCosto ? `<div class="itn-comp-tot"><span>Costo${r.faltan.length ? " parcial" : ""} (con IVA): <strong>${itdUSD(r.total)}</strong></span>
+      <div class="itn-comp-mas">
+        ${def.filter((d) => !s.componentes.some((c) => c.etiqueta === d.etiqueta)).map((d) => `<button type="button" class="enlace" data-itn-acc="comp-volver" data-etiqueta="${escapar(d.etiqueta)}">+ ${escapar(d.etiqueta)}</button>`).join("")}
+        <button type="button" class="enlace" data-itn-acc="comp-agregar">+ Agregar otro servicio (termales, etc.)</button>
+      </div>
+      <label class="itn-comp-inc">Incluye (lo ve el cliente)<input data-itn-s="incluye" value="${escapar(s.incluye)}" maxlength="300"></label>
+      <div data-vivo>${itnPartesCambiadas(s) ? `<span class="itn-aviso">Cambiaste los servicios de este paquete: revisa el precio por persona.</span>` : ""}</div>
+      ${conCosto ? `<div class="itn-comp-tot" data-vivo><span>Costo${r.faltan.length ? " parcial" : ""} (con IVA): <strong>${itdUSD(r.total)}</strong></span>
         ${s.moneda === "USD" && venta ? `<span class="${venta - r.total <= 0 ? "itn-aviso-rojo" : ""}">Ganancia${r.faltan.length ? " sin contar lo que falta" : ""}: <strong>${itdUSD(venta - r.total)}</strong></span>` : ""}
         ${r.faltan.length ? `<span class="itn-aviso">Falta costo: ${escapar(r.faltan.join(", "))}</span>` : ""}</div>` : ""}
     </div></details>`;
@@ -341,6 +373,13 @@ function itnAvisosComp(s) {
     const e = itnErrorPComp(s.componentes[f.dataset.c]), caja = f.querySelector(".itn-p-caja");
     caja.classList.toggle("itn-error", !!e); caja.title = e;
   });
+  // Costos, totales e «Incluye», sin tocar los campos ni los botones
+  const t = document.createElement("template");
+  t.innerHTML = itnHtmlComp(s);
+  const nuevos = t.content.querySelectorAll("[data-vivo]");
+  el.querySelectorAll("[data-vivo]").forEach((v, i) => v.replaceWith(nuevos[i].cloneNode(true)));
+  const inc = el.querySelector('[data-itn-s="incluye"]');
+  if (inc !== document.activeElement) inc.value = s.incluye;
   itnRefrescarServ(s);
 }
 // Nº del itinerario donde ya se usa ese P (servicio u operador de un paquete), o vacío
@@ -392,7 +431,8 @@ function itnProblemas(s) {
   const f = [];
   const ed = itn.ed;
   if (s.paquete_id) {   // un paquete no tiene P propio: lo lleva cada operador (puede quedar pendiente)
-    s.componentes.forEach((c) => { const e = itnErrorPComp(c); if (e) f.push(`${c.etiqueta}: ${e}`); });
+    s.componentes.forEach((c) => { const e = itnErrorPComp(c); if (e) f.push(`${c.etiqueta || "Servicio agregado"}: ${e}`); });
+    if (s.componentes.some((c) => !c.etiqueta.trim())) f.push("escribe el nombre del servicio agregado en «Operadores»");
   }
   else if (!/^\d{1,5}$/.test(s.orden)) f.push("Nº de orden: escribe los números después de la P");
   else if (itnVecesP(s.orden) > 1) f.push("Nº de orden repetido en este itinerario");
@@ -420,6 +460,7 @@ function itnPintarEditor() {
   const creador = nombrePerfil(ed.creado_por) || app.yo?.nombre || "";
   const props = (app.propiedades || []).filter((p) => p.activa !== false || p.id === ed.propiedad_id);
   $("itnContenido").innerHTML = `
+    <datalist id="itnTarifarioLista">${(app.opcionesTarifario || []).filter((o) => o.servicio_id).map((o) => `<option value="${escapar(`${o.nombre} · ${o.operador}`)}"></option>`).join("")}</datalist>
     <div class="itn-ed-cab">
       <div>
         <button type="button" class="enlace" data-itn="volver">← Itinerarios</button>
@@ -839,6 +880,39 @@ $("itnContenido").addEventListener("click", async (e) => {
     if (!s) return;
     const acc = a.dataset.itnAcc;
     itn.sucio = true;
+    if (acc.startsWith("comp-")) {   // servicios de un paquete: tarifa, quitar y agregar (solo en este itinerario)
+      const i = Number(a.closest("[data-c]")?.dataset.c), c = s.componentes[i];
+      const foco = (sel) => document.querySelector(`.itn-serv[data-k="${s.k}"] ${sel}`)?.focus();
+      if (acc === "comp-costo") {
+        c.editCosto = !c.editCosto;
+        itnRefrescarPaquete(s, false);
+        return foco(`[data-c="${i}"] ${c.editCosto ? '[data-itn-comp="costo"]' : '[data-itn-acc="comp-costo"]'}`);
+      }
+      if (acc === "comp-tarifario") { c.costo = null; c.cobro = null; c.editCosto = false; return itnRefrescarPaquete(s, false); }
+      if (acc === "comp-agregar") {
+        s.componentes.push({ etiqueta: "", orden: "", nueva: true, ...paqOpcion(null) });
+        itnRefrescarPaquete(s, false); itnRefrescarServ(s);
+        return foco(`[data-c="${s.componentes.length - 1}"] [data-itn-comp="fuente"]`);
+      }
+      if (acc === "comp-volver") {
+        const def = paqPorId(s.paquete_id).componentes, d = def.find((x) => x.etiqueta === a.dataset.etiqueta);
+        const lugar = (x) => { const n = def.findIndex((y) => y.etiqueta === x.etiqueta); return n < 0 ? 99 : n; };
+        itnCambiarPartes(s, () => {
+          s.componentes.push({ etiqueta: d.etiqueta, orden: "", ...paqOpcion(d.opciones?.[0]) });
+          s.componentes.sort((x, y) => lugar(x) - lugar(y));
+        });
+        if (normTar(d.etiqueta).includes("transporte")) itnActivarTransporte(s);
+        await itnCargarTarifas([s]);
+        return itnRepintarServ(s);
+      }
+      if (acc === "comp-quitar") {
+        if (s.componentes.length === 1) return avisar("El paquete necesita al menos un servicio. Para eliminarlo, usa «Quitar» abajo.", "error");
+        if (c.orden && !confirm(`¿Quitar ${c.etiqueta || "este servicio"} (P${c.orden.padStart(5, "0")}) de este itinerario?`)) return;
+        itnCambiarPartes(s, () => s.componentes.splice(i, 1));
+        if (normTar(c.etiqueta).includes("transporte") && !s.componentes.some((x) => normTar(x.etiqueta).includes("transporte"))) s.transporte = false;
+        return itnRepintarServ(s);
+      }
+    }
     if (acc === "a-mano") { itnQuitarPaquete(s); s.manual = true; s.servicio_id = null; s.servicio_nombre = s.buscar.trim(); s.operador_manual = true; s.operador_nombre = ""; s.tar = null; return itnRepintarServ(s, '[data-itn-s="servicio_nombre"]'); }
     if (acc === "del-tarifario") { s.manual = false; s.servicio_nombre = ""; s.servicio_id = null; s.operador_manual = false; s.operador_nombre = ""; return itnRepintarServ(s, '[data-itn-s="buscar"]'); }
     if (acc === "prov-mano") { s.operador_manual = true; s.operador_nombre = ""; return itnRepintarServ(s, '[data-itn-s="operador_nombre"]'); }
@@ -907,6 +981,20 @@ $("itnContenido").addEventListener("input", (e) => {
     c.orden = t.value; c.pLibre = null; itn.sucio = true;
     return itnAvisosComp(s);
   }
+  if (["etiqueta", "costo"].includes(t.dataset.itnComp)) {
+    const s = itnServ(t.closest(".itn-serv").dataset.k), c = s.componentes[t.closest("[data-c]").dataset.c];
+    itn.sucio = true;
+    if (t.dataset.itnComp === "costo") {
+      const v = paqNumero(t.value);
+      c.costo = v == null ? null : Math.max(0, v);
+      c.cobro = v == null ? null : t.closest(".itn-comp-edit").querySelector('[data-itn-comp="cobro"]').value;
+    } else {
+      const solo = !s.incluye || s.incluye === itnIncluyeAuto(s) || s.incluye === paqPorId(s.paquete_id)?.incluye;
+      c.etiqueta = t.value;
+      if (solo) s.incluye = itnIncluyeAuto(s);
+    }
+    return itnAvisosComp(s);
+  }
   if (t.dataset.itnS) {
     const s = itnServ(t.closest(".itn-serv")?.dataset.k);
     if (!s) return;
@@ -964,7 +1052,22 @@ $("itnContenido").addEventListener("change", async (e) => {
   itn.sucio = true;
   if (t.dataset.itnComp) {   // operador de una parte del paquete
     const c = s.componentes[Number(t.closest("[data-c]").dataset.c)];
-    if (t.dataset.itnComp === "operador") { c.operador = t.value.trim(); return itnAvisosComp(s); }
+    if (t.dataset.itnComp === "etiqueta" || t.dataset.itnComp === "costo") return;   // ya lo atendió "input"
+    if (t.dataset.itnComp === "cobro") { if (c.costo != null) c.cobro = t.value; return itnAvisosComp(s); }
+    if (t.dataset.itnComp === "fuente") {   // «Servicio · Operador» del Tarifario, o un operador escrito
+      const txt = t.value.trim();
+      const o = (app.opcionesTarifario || []).find((x) => x.servicio_id && `${x.nombre} · ${x.operador}` === txt);
+      const habia = c.editCosto;
+      if (o) {
+        Object.assign(c, paqOpcion(o), { mano: true, editCosto: false });
+        if (!c.etiqueta.trim()) itnCambiarPartes(s, () => { c.etiqueta = o.nombre.slice(0, 60); });
+        const nom = t.closest("[data-c]").querySelector('[data-itn-comp="etiqueta"]');
+        if (nom) nom.value = c.etiqueta;
+        await itnCargarTarifas([s]);
+      } else if (c.servicio_id) Object.assign(c, paqOpcion(null), { operador: txt, mano: true });
+      else c.operador = txt;
+      return habia ? itnRefrescarPaquete(s, false) : itnAvisosComp(s);
+    }
     if (t.dataset.itnComp === "orden") {   // 1236 → 01236 y se revisa que no esté usado
       if (c.orden) {
         t.value = c.orden = c.orden.padStart(5, "0");
@@ -973,10 +1076,10 @@ $("itnContenido").addEventListener("change", async (e) => {
       }
       return itnAvisosComp(s);
     }
-    if (t.value === "otro") Object.assign(c, paqOpcion(null), { mano: true });
+    if (t.value === "otro") Object.assign(c, paqOpcion(null), { mano: true, editCosto: false });
     else {
       const o = paqPorId(s.paquete_id)?.componentes.find((d) => d.etiqueta === c.etiqueta)?.opciones[Number(t.value)];
-      if (o) Object.assign(c, paqOpcion(o), { mano: false });
+      if (o) Object.assign(c, paqOpcion(o), { mano: false, editCosto: false });
     }
     return itnRefrescarPaquete(s, false);
   }

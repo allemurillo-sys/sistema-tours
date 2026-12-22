@@ -42,8 +42,10 @@ function paqOpcion(o) {
 // Costo total (neto con IVA, USD) de una parte para ese grupo y fecha → { total, nota }
 function paqCosto(c, grupo, dia) {
   const n = paqTotalPersonas(grupo);
+  // Costo escrito a mano en el itinerario (también cambia el del Tarifario, solo aquí)
+  if (c.costo != null) return { total: paqR2(c.cobro === "grupo" ? c.costo : c.costo * n), nota: c.servicio_id ? "cambiado" : "" };
   if (!c.operador && !c.servicio_id) return { total: null, nota: "operador por definir" };
-  if (!c.servicio_id) return c.costo == null ? { total: null, nota: "sin costo" } : { total: paqR2(c.cobro === "grupo" ? c.costo : c.costo * n), nota: "" };
+  if (!c.servicio_id) return { total: null, nota: "sin costo" };
   const precios = paq.tarifas.get(`${c.servicio_id}|${dia}`) || [];
   if (!precios.length) return { total: null, nota: "sin tarifa para esa fecha" };
   const persona = (cat) => precios.find((p) => p.categoria_id === cat && p.neto != null)?.neto;
