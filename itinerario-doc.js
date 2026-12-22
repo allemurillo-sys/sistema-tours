@@ -77,6 +77,7 @@ function itdServicioHTML(s, corte = true) {
         <div class="itd-sub">Subtotal <strong>${itdMonto(s.moneda, s.subtotal)}</strong></div>
       </div>
       <div class="itd-svc-nombre">${itdEsc(s.servicio)}</div>
+      ${s.incluye ? `<div class="itd-svc-det">Incluye: ${itdEsc(s.incluye)}</div>` : ""}
       ${linea1.length || linea2 ? `<div class="itd-svc-det">${linea1.join(" · ")}${linea2 ? `${linea1.length ? "<br>" : ""}${linea2}` : ""}</div>` : ""}
       <div class="itd-precios">${precios}</div>
       ${s.notas ? `<div class="itd-nota"><strong>Nota:</strong> ${itdEsc(s.notas)}</div>` : ""}

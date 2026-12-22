@@ -1,0 +1,33 @@
+/* Tarifario › Paquetes y operadores del paquete en Itinerarios */
+.paq-falta { color: #7A4B00; font-size: .85rem; margin: 0; }
+.paq-form { display: flex; flex-direction: column; gap: 12px; }
+.paq-form h3, .paq-form h4, .paq-form p { margin: 0; }
+.paq-form h4 { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--linea); }
+.paq-form > .btn { align-self: flex-start; }
+.paq-comp { border: 1px solid var(--linea); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.paq-comp-cab, .paq-op, .paq-mas { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.paq-comp-cab input { flex: 0 1 280px; font-weight: 700; }
+.paq-op input { flex: 1 1 180px; min-width: 0; width: auto; }
+.paq-op .paq-serv { flex: 1 1 320px; }
+.paq-op select { flex: 0 0 auto; width: auto; }
+.paq-usd { display: inline-flex; align-items: center; gap: 4px; }
+.paq-op .paq-usd input { flex: 0 0 90px; width: 90px; }
+.paq-mal { border-color: var(--rojo) !important; }
+.paq-precios { min-width: 900px; }
+.paq-precios input { padding: 6px 8px; }
+.paq-precios .paq-rango { white-space: nowrap; }
+.paq-precios .paq-rango input { width: 60px; }
+.paq-precios .paq-monto { width: 84px; text-align: right; }
+.paq-pie { display: flex; justify-content: flex-end; gap: 8px; }
+.paq-bit div { display: flex; flex-direction: column; gap: 4px; }
+
+.itn-comp { border: 1px solid var(--linea); border-radius: 8px; font-size: .88rem; }
+.itn-comp summary { cursor: pointer; padding: 9px 12px; }
+.itn-comp summary .itn-aviso { margin-left: 6px; }
+.itn-comp-cuerpo { border-top: 1px solid var(--linea); padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+.itn-comp-f { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.itn-comp-f > strong { flex: 0 0 150px; font-weight: 500; }
+.itn-comp-f select, .itn-comp-f input { flex: 1 1 200px; min-width: 0; padding: 6px 8px; }
+.itn-comp-f .itn-comp-costo { flex: 0 0 170px; text-align: right; font-variant-numeric: tabular-nums; }
+.itn-comp-tot { border-top: 1px solid var(--linea); padding-top: 6px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 14px; }
+@media (max-width: 760px) { .itn-comp-f > strong { flex: 1 1 100%; } .itn-comp-f .itn-comp-costo { flex: 1 1 100%; text-align: left; } }

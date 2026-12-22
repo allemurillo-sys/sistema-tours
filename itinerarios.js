@@ -167,6 +167,7 @@ function itnServVacio(base) {
     adultos: base?.adultos ?? 2, ninos: base?.ninos ?? null, estudiantes: base?.estudiantes ?? null, senior: base?.senior ?? null,
     precio_adulto: 0, precio_nino: 0, precio_estudiante: 0, precio_senior: 0, precio_servicio: 0,
     transporte: false, pickup_lugar: "", pickup_hora: "", dropoff_lugar: "", notas: "", notaAbierta: false,
+    paquete_id: null, incluye: "", componentes: [], compAbierto: false,   // paquetes.js
     tar: null, editados: new Set(), fechaGuardada: null, pLibre: null
   };
 }
@@ -181,7 +182,8 @@ function itnDesdeBD(x, servicios) {
     servicios: servicios.map((s) => ({
       ...itnServVacio(),
       id: s.id, orden: s.orden_p.slice(1), fecha: s.fecha, hora: hora(s.hora), estado: s.estado,
-      servicio_id: s.servicio_id, servicio_nombre: s.servicio_nombre, manual: !s.servicio_id,
+      servicio_id: s.servicio_id, servicio_nombre: s.servicio_nombre, manual: !s.servicio_id && !s.paquete_id,
+      paquete_id: s.paquete_id, incluye: s.incluye || "", componentes: s.componentes || [],
       operador_nombre: s.operador_nombre || "", operador_manual: !!s.operador_manual,
       tarifa_modo: s.tarifa_modo, moneda: s.moneda,
       adultos: s.adultos, ninos: s.ninos, estudiantes: s.estudiantes, senior: s.senior,
@@ -195,6 +197,7 @@ function itnDesdeBD(x, servicios) {
 }
 
 async function itnNuevo() {
+  await paqCargarLista();
   itn.ed = {
     id: null, numero: null, creado_en: new Date().toISOString(), creado_por: app.yo?.id,
     cliente: "", propiedad_id: null, propiedad_texto: "", propOtra: false,
@@ -214,8 +217,15 @@ async function itnEditar(id) {
   if (a.data.eliminado_en) return avisar("Ese itinerario fue eliminado.", "error");
   itn.ed = itnDesdeBD(a.data, b.data || []);
   itn.sucio = false;
+  await paqCargarLista();
   await itnCargarTarifas(itn.ed.servicios);
-  itn.ed.servicios.forEach((s) => itnAplicarTarifa(s));
+  itn.ed.servicios.forEach((s) => {
+    if (s.paquete_id) {   // el precio guardado que sigue igual al del paquete se recalcula si cambia el grupo
+      const ref = paqPrecio(paqPorId(s.paquete_id), paqTotalPersonas(s), s.fecha);
+      if (ref) s.editados = new Set([...s.editados].filter((c) => Math.abs(itnNum(s[c]) - Number(ref[c] ?? 0)) > 0.004));
+    }
+    itnAplicarTarifa(s);
+  });
   itnPintarEditor();
 }
 
@@ -236,6 +246,7 @@ function itnCatalogo() {
 }
 
 async function itnCargarTarifas(lista) {
+  for (const s of lista) if (s.paquete_id && s.fecha) await paqCargarCostos(itnIdsPaquete(s), s.fecha);
   const faltan = new Map();
   lista.forEach((s) => {
     if (!s.servicio_id || !s.fecha) return;
@@ -259,6 +270,13 @@ async function itnCargarTarifas(lista) {
 
 // Pone las tarifas TC del Tarifario en los precios que el usuario no ha cambiado (solo en dólares)
 function itnAplicarTarifa(s, forzar = false) {
+  if (s.paquete_id) {
+    s.tar = paqPrecio(paqPorId(s.paquete_id), paqTotalPersonas(s), s.fecha);
+    if (s.moneda !== "USD") return;
+    if (forzar) s.editados.clear();
+    ["precio_adulto", "precio_nino", "precio_estudiante", "precio_senior"].forEach((c) => { if (!s.editados.has(c)) s[c] = s.tar?.[c] ?? 0; });
+    return;
+  }
   s.tar = s.servicio_id && s.fecha ? itn.tarifas.get(`${s.servicio_id}|${s.fecha}`) ?? null : null;
   if (!s.tar || s.moneda !== "USD") return;
   if (!s.id && !s.editados.size && s.tar.precio_adulto == null && s.tar.precio_servicio != null) s.tarifa_modo = "servicio";
@@ -266,6 +284,64 @@ function itnAplicarTarifa(s, forzar = false) {
     if (s.tar[campo] == null) return;
     if (forzar || !s.editados.has(campo)) { s[campo] = s.tar[campo]; if (forzar) s.editados.delete(campo); }
   });
+}
+
+// ---------- Paquetes (Tarifario › Paquetes) ----------
+// El cliente ve el paquete como un solo servicio; el operador de cada parte es solo para el personal.
+const itnIdsPaquete = (s) => [...s.componentes.map((c) => c.servicio_id),
+  ...(paqPorId(s.paquete_id)?.componentes || []).flatMap((c) => (c.opciones || []).map((o) => o.servicio_id))];
+function itnElegirPaquete(s, p) {
+  s.paquete_id = p.id; s.servicio_id = null; s.servicio_nombre = p.nombre; s.operador_nombre = p.proveedor; s.operador_manual = false;
+  s.incluye = p.incluye || ""; s.tarifa_modo = "persona"; s.compAbierto = false; s.editados = new Set();
+  s.componentes = p.componentes.map((c) => ({ etiqueta: c.etiqueta, ...paqOpcion(c.opciones?.[0]) }));
+  if (p.componentes.some((c) => normTar(c.etiqueta).includes("transporte"))) itnActivarTransporte(s);
+}
+function itnQuitarPaquete(s) { s.paquete_id = null; s.incluye = ""; s.componentes = []; }
+function itnHtmlComp(s) {
+  if (!s.paquete_id) return "";
+  const conCosto = tarTieneAcceso();   // los netos solo los ve quien puede ver el Tarifario
+  const r = paqCostoTotal(s.componentes, s, s.fecha);
+  const def = paqPorId(s.paquete_id)?.componentes || [];
+  const sinOp = s.componentes.filter((c) => !c.operador).length;
+  const filas = r.partes.map(({ c, total, nota }, i) => {
+    const ops = (def.find((d) => d.etiqueta === c.etiqueta)?.opciones || []).map(paqOpcion);
+    const igual = (o) => (c.servicio_id ? o.servicio_id === c.servicio_id : !o.servicio_id && o.operador === c.operador);
+    const sel = c.mano ? -1 : ops.findIndex(igual);
+    const mano = c.mano || (sel < 0 && !!c.operador);
+    return `<div class="itn-comp-f" data-c="${i}">
+      <strong>${escapar(c.etiqueta)}</strong>
+      <select data-itn-comp="op" aria-label="Operador de ${escapar(c.etiqueta)}">
+        ${sel < 0 && !mano ? `<option value="" selected>Por definir</option>` : ""}
+        ${ops.map((o, j) => `<option value="${j}" ${j === sel ? "selected" : ""}>${escapar(o.operador)}${o.servicio ? ` · ${escapar(o.servicio)}` : ""}</option>`).join("")}
+        <option value="otro" ${mano ? "selected" : ""}>Otro (escribirlo)</option>
+      </select>
+      ${mano ? `<input data-itn-comp="operador" value="${escapar(c.operador || "")}" maxlength="120" placeholder="Nombre del operador" aria-label="Operador escrito a mano">` : ""}
+      ${conCosto ? `<span class="itn-comp-costo">${total == null ? "" : itdUSD(total)} ${nota ? `<span class="itn-ayuda">${escapar(nota)}</span>` : ""}</span>` : ""}
+    </div>`;
+  }).join("");
+  const venta = itnSubtotal(s);
+  return `<details class="itn-comp" ${s.compAbierto ? "open" : ""}>
+    <summary><strong>Operadores (${s.componentes.length})</strong> <span class="itn-ayuda">Solo personal, el cliente no los ve</span>${sinOp ? `<span class="itn-aviso">${sinOp} por definir</span>` : ""}</summary>
+    <div class="itn-comp-cuerpo">${filas}
+      ${conCosto ? `<div class="itn-comp-tot"><span>Costo${r.faltan.length ? " parcial" : ""} (con IVA): <strong>${itdUSD(r.total)}</strong></span>
+        ${s.moneda === "USD" && venta ? `<span class="${venta - r.total <= 0 ? "itn-aviso-rojo" : ""}">Ganancia${r.faltan.length ? " sin contar lo que falta" : ""}: <strong>${itdUSD(venta - r.total)}</strong></span>` : ""}
+        ${r.faltan.length ? `<span class="itn-aviso">Falta costo: ${escapar(r.faltan.join(", "))}</span>` : ""}</div>` : ""}
+    </div></details>`;
+}
+// Redibuja solo tarifa y operadores (al cambiar las personas o el precio no se pierde el foco)
+function itnRefrescarPaquete(s, conTarifa) {
+  const el = document.querySelector(`.itn-serv[data-k="${s.k}"]`);
+  if (!el || !s.paquete_id) return;
+  const t = document.createElement("template");
+  t.innerHTML = itnHtmlServ(s);
+  (conTarifa ? [".itn-tarifa", ".itn-comp"] : [".itn-comp"]).forEach((c) => el.querySelector(c)?.replaceWith(t.content.querySelector(c)));
+}
+function itnActivarTransporte(s) {
+  s.transporte = true;
+  const lugar = itnLugarCliente();
+  if (!s.pickup_lugar) s.pickup_lugar = lugar;
+  if (!s.dropoff_lugar) s.dropoff_lugar = lugar;
+  if (!s.pickup_hora && s.hora) s.pickup_hora = menos15(s.hora);
 }
 
 // ---------- Cálculos ----------
@@ -367,17 +443,19 @@ function itnOpcionesServicio(s) {
   const sel = s.manual ? "" : s.servicio_nombre;
   const vig = (c) => c.ops.some((o) => o.hasta >= itnHoy());
   const op = (c) => `<option value="${escapar(c.nombre)}" ${c.nombre === sel ? "selected" : ""}>${escapar(c.nombre)}${c.ops.length > 1 ? ` (${c.ops.length} proveedores)` : ` · ${escapar(c.ops[0].operador)}`}</option>`;
-  const actualFuera = sel && !itnCatalogo().some((c) => c.nombre === sel);
+  const actualFuera = sel && !s.paquete_id && !itnCatalogo().some((c) => c.nombre === sel);
+  const paqs = paq.lista.filter((p) => p.id === s.paquete_id || (p.activo && (!q || normTar(`${p.nombre} ${p.proveedor} ${p.incluye || ""}`).includes(q))));
   return `<option value="">Elige el servicio</option>
     ${actualFuera ? `<option value="${escapar(sel)}" selected>${escapar(sel)} (ya no está en el Tarifario)</option>` : ""}
+    ${paqs.length ? `<optgroup label="Paquetes">${paqs.map((p) => `<option value="paq:${p.id}" ${p.id === s.paquete_id ? "selected" : ""}>${escapar(p.nombre)} · ${escapar(p.proveedor)}</option>`).join("")}</optgroup>` : ""}
     ${cat.filter(vig).map(op).join("")}
     ${cat.some((c) => !vig(c)) ? `<optgroup label="Sin tarifa vigente">${cat.filter((c) => !vig(c)).map(op).join("")}</optgroup>` : ""}
-    ${!cat.length && q ? `<option disabled>Ninguno coincide con “${escapar(s.buscar)}”</option>` : ""}`;
+    ${!cat.length && !paqs.length && q ? `<option disabled>Ninguno coincide con “${escapar(s.buscar)}”</option>` : ""}`;
 }
 
 function itnHtmlServ(s) {
   const probs = itnProblemas(s);
-  const cat = !s.manual && s.servicio_nombre ? itnCatalogo().find((c) => c.nombre === s.servicio_nombre) : null;
+  const cat = !s.manual && !s.paquete_id && s.servicio_nombre ? itnCatalogo().find((c) => c.nombre === s.servicio_nombre) : null;
   const variosProv = cat && cat.ops.length > 1;
   const seg = (campo, val, opciones, etiqueta) => `<span class="itn-seg" role="group" aria-label="${etiqueta}">${opciones.map(([v, t]) =>
     `<button type="button" class="${val === v ? "on" : ""} ${campo === "estado" ? "est-" + v : ""}" data-itn-seg="${campo}" data-v="${v}" aria-pressed="${val === v}">${val === v && campo === "estado" ? "✓ " : ""}${t}</button>`).join("")}</span>`;
@@ -387,7 +465,7 @@ function itnHtmlServ(s) {
     const cambiado = ref != null && Math.abs(itnNum(s[campo]) - ref) > 0.004;
     return `<label>${nombre}${n != null ? ` (× ${n})` : ""}
       <span class="itn-monto ${cambiado ? "itn-cambiado" : ""}"><span>${sim}</span><input inputmode="decimal" data-itn-s="${campo}" value="${s[campo] || s[campo] === 0 ? s[campo] : ""}" aria-label="Precio ${nombre}"></span>
-      ${ref != null ? `<span class="itn-ayuda ${cambiado ? "itn-aviso" : ""}">${cambiado ? "Cambiado · " : ""}Tarifario TC: ${itdUSD(ref)}${cambiado ? " (no se modifica)" : ""}</span>` : ""}
+      ${ref != null ? `<span class="itn-ayuda ${cambiado ? "itn-aviso" : ""}">${cambiado ? "Cambiado · " : ""}${s.paquete_id ? "Precio del paquete" : "Tarifario TC"}: ${itdUSD(ref)}${cambiado ? " (no se modifica)" : ""}</span>` : ""}
     </label>`;
   };
   const tipos = ITN_TIPOS.map(([k, , nom]) => `
@@ -412,7 +490,7 @@ function itnHtmlServ(s) {
     </div>
     <div class="itn-fila">
       <div class="itn-campo itn-ancho">
-        <span>Servicio ${s.manual ? `<span class="itn-tag itn-tag-mano">Escrito a mano · no se guarda en el Tarifario</span>` : s.servicio_nombre ? `<span class="itn-tag">Del Tarifario</span>` : ""}</span>
+        <span>Servicio ${s.manual ? `<span class="itn-tag itn-tag-mano">Escrito a mano · no se guarda en el Tarifario</span>` : s.servicio_nombre ? `<span class="itn-tag">${s.paquete_id ? "Paquete" : "Del Tarifario"}</span>` : ""}</span>
         ${s.manual
           ? `<input data-itn-s="servicio_nombre" value="${escapar(s.servicio_nombre)}" maxlength="150" placeholder="Nombre del servicio" aria-label="Servicio escrito a mano">
              <button type="button" class="enlace" data-itn-acc="del-tarifario">Elegir del Tarifario</button>`
@@ -424,7 +502,7 @@ function itnHtmlServ(s) {
         ${variosProv && !s.operador_manual
           ? `<select data-itn-sel="proveedor">${cat.ops.map((o) => `<option value="${o.servicio_id}" ${o.servicio_id === s.servicio_id ? "selected" : ""}>${escapar(o.operador)}</option>`).join("")}<option value="otro">Otro (escribirlo)</option></select><span class="itn-ayuda">${cat.ops.length} proveedores ofrecen este servicio</span>`
           : `<input data-itn-s="operador_nombre" value="${escapar(s.operador_nombre)}" maxlength="120" placeholder="${s.manual ? "Proveedor (opcional)" : ""}" ${!s.manual && !s.operador_manual && s.servicio_nombre ? "readonly" : ""} aria-label="Proveedor">
-             ${!s.manual && s.servicio_nombre ? (s.operador_manual ? `<button type="button" class="enlace" data-itn-acc="prov-tarifario">Usar el del Tarifario</button>` : `<button type="button" class="enlace" data-itn-acc="prov-mano">Otro proveedor (escribirlo)</button>`) : ""}`}
+             ${!s.manual && !s.paquete_id && s.servicio_nombre ? (s.operador_manual ? `<button type="button" class="enlace" data-itn-acc="prov-tarifario">Usar el del Tarifario</button>` : `<button type="button" class="enlace" data-itn-acc="prov-mano">Otro proveedor (escribirlo)</button>`) : ""}`}
       </div>
     </div>
     <div class="itn-fila itn-personas">
@@ -437,10 +515,11 @@ function itnHtmlServ(s) {
           ${seg("tarifa_modo", s.tarifa_modo, [["persona", "Por persona"], ["servicio", "Por servicio"]], "Tipo de tarifa")}
           ${seg("moneda", s.moneda, [["USD", "USD"], ["CRC", "CRC"]], "Moneda")}
         </div>
-        ${hayRef ? `<button type="button" class="enlace" data-itn-acc="restablecer">↺ Volver a la tarifa del Tarifario</button>` : s.servicio_id && s.fecha && !s.manual ? `<span class="itn-ayuda">${s.moneda === "CRC" ? "Las tarifas del Tarifario están en dólares; escribe el precio en colones." : "Sin tarifa en el Tarifario para esa fecha: escribe el precio."}</span>` : ""}
+        ${hayRef ? `<button type="button" class="enlace" data-itn-acc="restablecer">↺ Volver a la tarifa del Tarifario</button>` : s.paquete_id ? `<span class="itn-ayuda itn-aviso">${s.moneda === "CRC" ? "El precio del paquete está en dólares; escribe el precio en colones." : `El paquete no tiene precio para ${paqTotalPersonas(s)} personas en esa fecha: escríbelo aquí.`}</span>` : s.servicio_id && s.fecha && !s.manual ? `<span class="itn-ayuda">${s.moneda === "CRC" ? "Las tarifas del Tarifario están en dólares; escribe el precio en colones." : "Sin tarifa en el Tarifario para esa fecha: escribe el precio."}</span>` : ""}
       </div>
       ${precios}
     </div>
+    ${itnHtmlComp(s)}
     <div class="itn-fila itn-transp">
       <label class="itn-chico">Hora del servicio<input type="time" data-itn-s="hora" value="${escapar(s.hora)}"></label>
       <label class="check-linea chico itn-check"><input type="checkbox" data-itn-chk="transporte" ${s.transporte ? "checked" : ""}> Lleva transporte (pick up / drop off)</label>
@@ -538,7 +617,7 @@ function itnMarcarCambio(s, campo, input) {
   const ayuda = caja.nextElementSibling;
   if (ayuda?.classList.contains("itn-ayuda")) {
     ayuda.classList.toggle("itn-aviso", cambiado);
-    ayuda.textContent = `${cambiado ? "Cambiado · " : ""}Tarifario TC: ${itdUSD(ref)}${cambiado ? " (no se modifica)" : ""}`;
+    ayuda.textContent = `${cambiado ? "Cambiado · " : ""}${s.paquete_id ? "Precio del paquete" : "Tarifario TC"}: ${itdUSD(ref)}${cambiado ? " (no se modifica)" : ""}`;
   }
 }
 
@@ -573,6 +652,8 @@ function itnPayload() {
       precio_adulto: itnNum(s.precio_adulto), precio_nino: s.ninos == null ? 0 : itnNum(s.precio_nino),
       precio_estudiante: s.estudiantes == null ? 0 : itnNum(s.precio_estudiante), precio_senior: s.senior == null ? 0 : itnNum(s.precio_senior),
       precio_servicio: itnNum(s.precio_servicio),
+      paquete_id: s.paquete_id || null, incluye: s.paquete_id ? s.incluye : null,
+      componentes: s.paquete_id ? s.componentes.map((c) => ({ etiqueta: c.etiqueta, servicio_id: c.servicio_id || null, servicio: c.servicio || null, operador: (c.operador || "").trim() || null, costo: c.costo ?? null, cobro: c.cobro || null })) : null,
       transporte: !!s.transporte, pickup_lugar: s.transporte ? s.pickup_lugar : null, pickup_hora: s.transporte ? s.pickup_hora || null : null,
       dropoff_lugar: s.transporte ? s.dropoff_lugar : null, notas: s.notaAbierta ? s.notas : null
     }))
@@ -731,7 +812,7 @@ $("itnContenido").addEventListener("click", async (e) => {
     if (!s) return;
     const acc = a.dataset.itnAcc;
     itn.sucio = true;
-    if (acc === "a-mano") { s.manual = true; s.servicio_id = null; s.servicio_nombre = s.buscar.trim(); s.operador_manual = true; s.operador_nombre = ""; s.tar = null; return itnRepintarServ(s, '[data-itn-s="servicio_nombre"]'); }
+    if (acc === "a-mano") { itnQuitarPaquete(s); s.manual = true; s.servicio_id = null; s.servicio_nombre = s.buscar.trim(); s.operador_manual = true; s.operador_nombre = ""; s.tar = null; return itnRepintarServ(s, '[data-itn-s="servicio_nombre"]'); }
     if (acc === "del-tarifario") { s.manual = false; s.servicio_nombre = ""; s.servicio_id = null; s.operador_manual = false; s.operador_nombre = ""; return itnRepintarServ(s, '[data-itn-s="buscar"]'); }
     if (acc === "prov-mano") { s.operador_manual = true; s.operador_nombre = ""; return itnRepintarServ(s, '[data-itn-s="operador_nombre"]'); }
     if (acc === "prov-tarifario") {
@@ -743,7 +824,7 @@ $("itnContenido").addEventListener("click", async (e) => {
     if (acc === "nota") { s.notaAbierta = true; return itnRepintarServ(s, "textarea"); }
     if (acc === "quitar-nota") { s.notaAbierta = false; s.notas = ""; return itnRepintarServ(s); }
     if (acc === "duplicar") {
-      const c = { ...s, k: ++itn.sec, id: null, orden: "", pLibre: null, fechaGuardada: null, editados: new Set(s.editados) };
+      const c = { ...s, k: ++itn.sec, id: null, orden: "", pLibre: null, fechaGuardada: null, editados: new Set(s.editados), componentes: s.componentes.map((x) => ({ ...x })) };
       if (c.fecha && c.fecha < itnHoy()) c.fecha = itnHoy();
       itn.ed.servicios.splice(itn.ed.servicios.indexOf(s) + 1, 0, c);
       itnRepintarServicios();
@@ -816,10 +897,17 @@ $("itnContenido").addEventListener("input", (e) => {
     if (campo === "fecha" || campo === "hora") return;   // se ordena al terminar de escribir (change)
     if (campo.startsWith("precio_")) s.editados.add(campo);
     s[campo] = t.value;
-    if (campo.startsWith("precio_")) itnMarcarCambio(s, campo, t);
+    if (campo.startsWith("precio_")) { itnMarcarCambio(s, campo, t); itnRefrescarPaquete(s, false); }
+    if (s.paquete_id && ["adultos", "ninos", "estudiantes", "senior"].includes(campo)) { itnAplicarTarifa(s); itnRefrescarPaquete(s, true); }
     return itnRefrescarServ(s);
   }
 });
+
+$("itnContenido").addEventListener("toggle", (e) => {   // recuerda si «Operadores» está abierto
+  if (!e.target.classList?.contains("itn-comp") || !e.target.isConnected) return;
+  const s = itnServ(e.target.closest(".itn-serv")?.dataset.k);
+  if (s) s.compAbierto = e.target.open;
+}, true);
 
 $("itnContenido").addEventListener("change", async (e) => {
   const t = e.target;
@@ -841,7 +929,23 @@ $("itnContenido").addEventListener("change", async (e) => {
   const s = itnServ(t.closest(".itn-serv")?.dataset.k);
   if (!s) return;
   itn.sucio = true;
+  if (t.dataset.itnComp) {   // operador de una parte del paquete
+    const c = s.componentes[Number(t.closest("[data-c]").dataset.c)];
+    if (t.dataset.itnComp === "operador") c.operador = t.value.trim();
+    else if (t.value === "otro") Object.assign(c, paqOpcion(null), { mano: true });
+    else {
+      const o = paqPorId(s.paquete_id)?.componentes.find((d) => d.etiqueta === c.etiqueta)?.opciones[Number(t.value)];
+      if (o) Object.assign(c, paqOpcion(o), { mano: false });
+    }
+    return itnRefrescarPaquete(s, false);
+  }
   if (t.dataset.itnSel === "servicio") {
+    if (t.value.startsWith("paq:")) {
+      itnElegirPaquete(s, paqPorId(t.value.slice(4)));
+      await itnCargarTarifas([s]); itnAplicarTarifa(s);
+      return itnRepintarServ(s);
+    }
+    itnQuitarPaquete(s);
     const cat = itnCatalogo().find((c) => c.nombre === t.value);
     if (!cat) { s.servicio_nombre = ""; s.servicio_id = null; s.operador_nombre = ""; s.tar = null; return itnRepintarServ(s); }
     const op = cat.ops.find((o) => o.hasta >= itnHoy()) || cat.ops[0];
@@ -868,12 +972,7 @@ $("itnContenido").addEventListener("change", async (e) => {
   }
   if (t.dataset.itnChk === "transporte") {
     s.transporte = t.checked;
-    if (s.transporte) {
-      const lugar = itnLugarCliente();
-      if (!s.pickup_lugar) s.pickup_lugar = lugar;
-      if (!s.dropoff_lugar) s.dropoff_lugar = lugar;
-      if (!s.pickup_hora && s.hora) s.pickup_hora = menos15(s.hora);
-    }
+    if (s.transporte) itnActivarTransporte(s);
     return itnRepintarServ(s);
   }
   if (t.dataset.itnS === "orden") {
@@ -883,13 +982,14 @@ $("itnContenido").addEventListener("change", async (e) => {
   }
   if (t.dataset.itnS === "fecha" || t.dataset.itnS === "hora") {
     s[t.dataset.itnS] = t.value;
-    if (t.dataset.itnS === "fecha" && s.servicio_id) { await itnCargarTarifas([s]); itnAplicarTarifa(s); }
+    if (t.dataset.itnS === "fecha" && (s.servicio_id || s.paquete_id)) { await itnCargarTarifas([s]); itnAplicarTarifa(s); }
     if (t.dataset.itnS === "hora" && s.transporte && !s.pickup_hora && s.hora) s.pickup_hora = menos15(s.hora);
     itnRepintarServicios();
     document.querySelector(`.itn-serv[data-k="${s.k}"] [data-itn-s="${t.dataset.itnS}"]`)?.focus();
     return;
   }
-  if (["adultos", "ninos", "estudiantes", "senior"].includes(t.dataset.itnS)) return itnRepintarServ(s);
+  // En un paquete ya se actualizó al escribir (redibujar aquí se comería el siguiente clic)
+  if (["adultos", "ninos", "estudiantes", "senior"].includes(t.dataset.itnS) && !s.paquete_id) return itnRepintarServ(s);
 });
 
 // Ventanas

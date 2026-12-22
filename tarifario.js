@@ -221,6 +221,7 @@ function tarPintar() {
   else if (tar.editando?.tipo === "moneda-masiva") h = tarHtmlFormMoneda();
   else if (tar.editando?.tipo === "ficha") h = tarHtmlFichaCliente();
   else if (tar.editando?.tipo === "tipo") h = tarHtmlFormTipo();
+  else if (tar.editando?.tipo === "paquete") h = tarHtmlFormPaquete();
   else if (tar.editando) h = tarHtmlEditor();
   else if (tar.pestana === "procesar") h = tarHtmlProcesar();
   else if (tar.pestana === "importar") h = tarHtmlImportar();
@@ -229,6 +230,7 @@ function tarPintar() {
   else if (tar.pestana === "comparar") h = tarHtmlComparar();
   else if (tar.pestana === "catalogo") h = tarHtmlCatalogo();
   else if (tar.pestana === "tipos") h = tarHtmlTipos();
+  else if (tar.pestana === "paquetes") h = tarHtmlPaquetes();
   else if (tar.pestana === "conexion") h = tarHtmlConexion();
   else h = tarHtmlAjustes();
   $("tarContenido").innerHTML = h;
