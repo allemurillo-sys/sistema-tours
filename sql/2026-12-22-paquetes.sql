@@ -321,7 +321,7 @@ select 'Combinado Privado', 'transporte, guía, entrada a Místico, entrada al v
   '[{"etiqueta":"Transporte","opciones":[{"servicio_id":109}]},
     {"etiqueta":"Guía","opciones":[{"servicio_id":187},{"servicio_id":219}]},
     {"etiqueta":"Entrada a Místico","opciones":[{"servicio_id":55},{"servicio_id":54}]},
-    {"etiqueta":"Entrada al volcán","opciones":[]},
+    {"etiqueta":"Entrada al volcán","opciones":[{"servicio_id":250}]},
     {"etiqueta":"Entrada a la catarata","opciones":[{"servicio_id":7}]},
-    {"etiqueta":"Almuerzo","opciones":[]}]'::jsonb
+    {"etiqueta":"Almuerzo","opciones":[{"servicio_id":249}]}]'::jsonb
 where not exists (select 1 from public.tar_paquetes where lower(nombre) = 'combinado privado');
