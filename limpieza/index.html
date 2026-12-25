@@ -299,7 +299,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:14px}
 .k-vacio{color:var(--muted);text-align:center;padding:30px 10px}
 .k-arch{opacity:.75}
 .k-in{font:700 34px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.5em;text-align:center;padding:14px 0 14px .5em}
-.k-ver-foto img{width:100%;border-radius:12px;display:block;background:#eee}
+.k-ver-foto img{max-width:100%;max-height:70vh;width:auto;height:auto;margin:0 auto;border-radius:12px;display:block;background:#eee}
 .k-hist li .txt b{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em}
 @media (max-width:760px){
   .k-grid{grid-template-columns:1fr}
@@ -2907,8 +2907,8 @@ async function cargarClaves(silencioso){
   const { data, error } = await sb.from('claves_cajas').select('*').order('creado_en');
   if (error) { if (!silencioso) aviso(errMsg(error), true); return; }
   K.cajas = data || []; K.cargado = true;
-  await firmarFotos(K.cajas.map(c => c.foto).filter(Boolean));
-  if (S.vista === 'claves') pintarClaves();
+  await firmarFotos(K.cajas.map(c => c.foto).filter(Boolean).flatMap(p => [p, miniDe(p)]));
+  if (S.vista === 'claves') { pintarClaves(); crearMiniaturasFaltantes(); }
 }
 // Las fotos son privadas: se piden enlaces temporales (1 hora)
 async function firmarFotos(paths){
@@ -2961,7 +2961,7 @@ function tarjetaClaves(g, arch){
 }
 
 function cajaHTML(c, arch){
-  const adm = kAdmin() && !arch, url = fotoUrl(c.foto), vis = K.visibles.has(c.id);
+  const adm = kAdmin() && !arch, url = fotoUrl(miniDe(c.foto)) || fotoUrl(c.foto), vis = K.visibles.has(c.id);
   const foto = url
     ? `<button class="k-foto" data-kfoto="${c.id}" aria-label="Ver foto de la ubicación"><img src="${esc(url)}" alt="Ubicación de ${esc(c.nombre)}" loading="lazy"></button>`
     : `<button class="k-foto vacia ${adm ? 'edit' : ''}" ${adm ? `data-ksubir="${c.id}"` : 'disabled'} aria-label="${adm ? 'Agregar foto' : 'Sin foto'}"><div><span>📷</span>${adm ? 'Foto' : 'Sin foto'}</div></button>`;
@@ -3129,33 +3129,63 @@ async function formCaja(pid, c){
 }
 
 /* ---------- Foto de ubicación ---------- */
-// Tamaño fijo: máximo 1280 px por lado, en JPEG (normalmente entre 150 y 300 KB)
-function comprimirFotoCaja(file){
-  return new Promise((res, rej) => {
-    const url = URL.createObjectURL(file), img = new Image();
-    img.onload = () => {
-      let w = img.naturalWidth, h = img.naturalHeight; const max = 1280;
-      if (Math.max(w, h) > max) { const k = max / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
-      const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-      cv.getContext('2d').drawImage(img, 0, 0, w, h);
-      URL.revokeObjectURL(url);
-      const intentar = q => cv.toBlob(b => {
-        if (!b) return rej(new Error('No se pudo procesar la foto'));
-        if (b.size > 900 * 1024 && q > 0.45) intentar(q - 0.15); else res(b);
-      }, 'image/jpeg', q);
-      intentar(0.8);
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('El archivo no es una foto válida')); };
-    img.src = url;
-  });
+// Estándar de fotos (el mismo del Mapa de propiedades):
+//   · Foto grande: máx. 1600 px en el lado largo, JPG, hasta 450 KB. Nunca se agranda una foto pequeña.
+//   · Miniatura para la lista: 240 px en el lado corto (unos 10-25 KB), en "<foto>_mini.jpg".
+const K_LADO = 1600, K_MAX_BYTES = 450 * 1024, K_MINI = 240;
+const miniDe = p => p ? p.replace(/\.[^.\/]+$/, '') + '_mini.jpg' : null;
+async function abrirImagen(file){
+  try { return await createImageBitmap(file, { imageOrientation:'from-image' }); }
+  catch (e) {
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); res(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('No se pudo leer la foto. Si es de iPhone (HEIC), guárdela como JPG e intente de nuevo')); };
+      img.src = url;
+    });
+  }
 }
+async function reducirImagen(img, escala, calidad, maxBytes){
+  const w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height, k = Math.min(1, escala(w0, h0));
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(1, Math.round(w0 * k)); cv.height = Math.max(1, Math.round(h0 * k));
+  const cx = cv.getContext('2d');
+  cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+  cx.imageSmoothingQuality = 'high'; cx.drawImage(img, 0, 0, cv.width, cv.height);
+  let b, q = calidad;
+  do { b = await new Promise(ok => cv.toBlob(ok, 'image/jpeg', q)); q -= 0.07; } while (b && b.size > maxBytes && q > 0.5);
+  if (!b) throw new Error('No se pudo procesar la foto');
+  return b;
+}
+const fotoGrande = img => reducirImagen(img, (w, h) => K_LADO / Math.max(w, h), 0.85, K_MAX_BYTES);
+const fotoMini = img => reducirImagen(img, (w, h) => K_MINI / Math.min(w, h), 0.8, 40 * 1024);
+const K_SUBIDA = { contentType:'image/jpeg', cacheControl:'31536000' };
 async function subirFotoCaja(id, file){
-  const blob = await comprimirFotoCaja(file);
+  const img = await abrirImagen(file);
+  const blob = await fotoGrande(img), mini = await fotoMini(img).catch(() => null);
+  img.close?.();
   const path = `cajas/${id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
-  const { error } = await sb.storage.from(K_BUCKET).upload(path, blob, { contentType:'image/jpeg' });
+  const { error } = await sb.storage.from(K_BUCKET).upload(path, blob, K_SUBIDA);
   if (error) throw error;
+  // Si la miniatura falla no pasa nada: la lista usa la foto grande y se crea luego
+  if (mini) await sb.storage.from(K_BUCKET).upload(miniDe(path), mini, K_SUBIDA).catch(() => {});
   const { error:e2 } = await sb.rpc('claves_foto', { p_caja:id, p_path:path });
   if (e2) throw e2;
+}
+// Fotos anteriores sin miniatura: se crean solas, una vez, cuando entra alguien que administra cajas.
+// La foto original no se toca.
+async function crearMiniaturasFaltantes(){
+  if (K.minis || !kAdmin()) return;
+  K.minis = true;
+  for (const p of [...new Set(K.cajas.map(c => c.foto).filter(Boolean))]) {
+    if (fotoUrl(miniDe(p)) || !fotoUrl(p)) continue;
+    try {
+      const r = await fetch(fotoUrl(p)); if (!r.ok) continue;
+      const img = await abrirImagen(await r.blob()), mini = await fotoMini(img);
+      img.close?.();
+      await sb.storage.from(K_BUCKET).upload(miniDe(p), mini, K_SUBIDA);
+    } catch (e) { /* se intenta de nuevo la próxima vez */ }
+  }
 }
 $('#k-file').addEventListener('change', async e => {
   const f = e.target.files[0], id = K.fotoCaja; e.target.value = ''; K.fotoCaja = null;
