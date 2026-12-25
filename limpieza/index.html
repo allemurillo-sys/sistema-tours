@@ -1447,7 +1447,17 @@ function cerrarModal(forzar){
   if (forzar) S.forzadoId = null;
   $('#modal').classList.add('hidden'); $('#modal-box').innerHTML = ''; document.body.style.overflow = ''; S.detalle = null;
 }
-$('#modal').addEventListener('click', e => { if (!S.forzadoId && (e.target.id === 'modal' || e.target.closest('[data-x]'))) cerrarModal(); });
+// Clic en el fondo oscuro: solo cierra si el botón del mouse se presionó Y se soltó en el fondo.
+// Al seleccionar el texto de un campo y soltar afuera, el navegador cuenta el clic como hecho en el
+// fondo: antes la ventana se cerraba y se perdía lo escrito. Vale para todas las ventanas de esta página.
+let clicInicio = null, clicFin = null;
+document.addEventListener('pointerdown', e => { clicInicio = e.target; clicFin = null; }, true);
+document.addEventListener('pointerup', e => { clicFin = e.target; }, true);
+$('#modal').addEventListener('click', e => {
+  if (S.forzadoId) return;
+  const fondo = $('#modal');
+  if (e.target.closest('[data-x]') || (e.target === fondo && clicInicio === fondo && clicFin === fondo)) cerrarModal();
+});
 
 const ACC = {
   listo:       { t:'Marcar como Listo', est:'listo', cls:'ok', campos:[['comentario','¿Qué se hizo para resolverlo?', true]] },
