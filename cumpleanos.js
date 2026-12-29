@@ -185,9 +185,11 @@ function mostrar(datos, alCerrar) {
   caja.focus({ preventScroll: true });
 }
 
-/* ---------- Revisión: al entrar y cuando cambia el día ---------- */
-let bd = null, modulo = null, diaRevisado = null, revisando = false, sesion = 0;
-const hoyCR = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+/* ---------- Revisión: al entrar y luego cada cuarto de hora en punto ----------
+   La base de datos entrega la tarjeta desde las 9:00 a. m. de Costa Rica; si el sistema
+   ya estaba abierto, aparece sola al dar las 9. */
+let bd = null, modulo = null, turnoRevisado = null, revisando = false, sesion = 0;
+const turnoActual = () => Math.floor(Date.now() / (15 * 60000));
 const recordada = (k) => { try { return localStorage.getItem(k) === "1"; } catch { return false; } };
 const recordar = (k) => { try { localStorage.setItem(k, "1"); } catch { /* sin almacenamiento */ } };
 
@@ -200,14 +202,14 @@ async function anotarVista() {
 
 async function revisar(cliente, cual) {
   if (cliente) { bd = cliente; modulo = cual; }
-  const hoy = hoyCR();
-  if (!bd || revisando || diaRevisado === hoy) return;
+  const turno = turnoActual();
+  if (!bd || revisando || quitar || turnoRevisado === turno) return;
   revisando = true;
   const mia = sesion;
   try {
     const { data, error } = await bd.rpc("mi_tarjeta_cumple");
     if (error || mia !== sesion) return;      // sin conexión: se intenta de nuevo más tarde
-    diaRevisado = hoy;
+    turnoRevisado = turno;
     if (!data) return;
     const clave = `cumple-${data.cumple}-${data.nombre}`;
     if (recordada(clave)) { anotarVista(); return; }
@@ -216,9 +218,9 @@ async function revisar(cliente, cual) {
   finally { revisando = false; }
 }
 
-function salir() { sesion++; bd = null; diaRevisado = null; if (quitar) quitar(); }
+function salir() { sesion++; bd = null; turnoRevisado = null; if (quitar) quitar(); }
 
-setInterval(() => { if (!document.hidden) revisar(); }, 10 * 60000);
+setInterval(() => { if (!document.hidden) revisar(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) revisar(); });
 
 return { revisar, salir, mostrar };
