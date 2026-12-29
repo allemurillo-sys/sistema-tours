@@ -82,8 +82,11 @@ const CMP_FLOR = { rana: "translate(0 -54) scale(.9)", perezoso: "translate(32 -
 const CMP_CSS = `
 .cmp-fondo{position:fixed;inset:0;z-index:5000;overflow:auto;display:flex;padding:16px;background:rgba(28,43,48,.66);box-sizing:border-box;animation:cmpFondo .25s ease-out}
 .cmp-fondo *{box-sizing:border-box}
-.cmp-caja{margin:auto;width:100%;max-width:420px;flex:none;background:#fff;border-radius:24px;overflow:hidden;box-shadow:0 30px 70px -20px rgba(0,0,0,.6);font-family:"Baloo 2","Trebuchet MS",sans-serif;color:#23343D;text-align:center;animation:cmpEntra .45s cubic-bezier(.2,1.2,.4,1)}
+.cmp-caja{position:relative;margin:auto;width:100%;max-width:420px;flex:none;background:#fff;border-radius:24px;overflow:hidden;box-shadow:0 30px 70px -20px rgba(0,0,0,.6);font-family:"Baloo 2","Trebuchet MS",sans-serif;color:#23343D;text-align:center;animation:cmpEntra .45s cubic-bezier(.2,1.2,.4,1)}
 .cmp-caja:focus{outline:none}
+.cmp-cerrar{position:absolute;top:12px;right:12px;z-index:2;width:44px;height:44px;padding:0;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.35);display:grid;place-items:center;cursor:pointer}
+.cmp-cerrar:hover{background:#E8EEF0}
+.cmp-cerrar:focus-visible{outline:3px solid #23343D;outline-offset:2px}
 .cmp-escena{position:relative;aspect-ratio:440/340;overflow:hidden}
 .cmp-escena svg{position:absolute;inset:0;width:100%;height:100%;max-width:none;display:block}
 .cmp-escena svg.cmp-onda{inset:auto 0 -3px 0;height:7%}
@@ -126,6 +129,7 @@ function html({ nombre, genero, mes, tarde }) {
   const orden = m.hamaca ? [anfitrion, CMP_FRENTE[mes]] : [CMP_FRENTE[mes], anfitrion];
   return `
     <div class="cmp-caja" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="cmpTitulo" aria-describedby="cmpMensaje">
+      <button type="button" class="cmp-cerrar" aria-label="Cerrar"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 5L19 19M19 5L5 19" stroke="#23343D" stroke-width="3" stroke-linecap="round"/></svg></button>
       <div class="cmp-escena" style="background:${m.bg}">
         ${capa(CMP_FONDO[mes])}${capa(cmpVolcan(d))}${orden.map(capa).join("")}
         <svg class="cmp-onda" viewBox="0 0 440 40" preserveAspectRatio="none" aria-hidden="true"><path d="M0 22Q55 0 110 20T220 20T330 20T440 18V40H0Z" fill="#fff"/></svg>
@@ -151,7 +155,7 @@ function mostrar(datos, alCerrar) {
   fondo.className = "cmp-fondo";
   fondo.innerHTML = html(datos);
   document.body.append(fondo);
-  const caja = fondo.firstElementChild, boton = fondo.querySelector(".cmp-boton");
+  const caja = fondo.firstElementChild, boton = fondo.querySelector(".cmp-boton"), equis = fondo.querySelector(".cmp-cerrar");
 
   // En pantallas bajas se reduce un poco para que el botón quede a la vista
   const ajustar = () => {
@@ -161,7 +165,7 @@ function mostrar(datos, alCerrar) {
   };
   const teclas = (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrar(); }
-    else if (e.key === "Tab") { e.preventDefault(); boton.focus(); }
+    else if (e.key === "Tab") { e.preventDefault(); (document.activeElement === boton ? equis : boton).focus(); }
   };
   const sacar = () => {
     document.removeEventListener("keydown", teclas, true);
@@ -173,6 +177,7 @@ function mostrar(datos, alCerrar) {
   const cerrar = () => { sacar(); alCerrar?.(); };
   quitar = sacar;
   boton.addEventListener("click", cerrar);
+  equis.addEventListener("click", cerrar);
   document.addEventListener("keydown", teclas, true);
   window.addEventListener("resize", ajustar);
   ajustar();
