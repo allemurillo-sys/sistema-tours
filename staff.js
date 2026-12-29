@@ -351,8 +351,10 @@ function htmlFicha(p) {
           <label>Nombre completo <input name="nombre" value="${v("nombre")}" required ${dis} autofocus></label>
           <label>Cédula <input name="cedula" value="${v("cedula")}" ${dis}></label>
           <label>Fecha de nacimiento <input name="fecha_nacimiento" type="date" value="${v("fecha_nacimiento")}" ${dis}></label>
+          <label>Género <select name="genero" ${dis}><option value="">Sin indicar</option><option value="mujer" ${p.genero === "mujer" ? "selected" : ""}>Mujer</option><option value="hombre" ${p.genero === "hombre" ? "selected" : ""}>Hombre</option></select></label>
         </div>
         <label>Idiomas que habla <input name="idiomas" value="${v("idiomas")}" placeholder="Español, inglés…" ${dis}></label>
+        ${admin ? `<p class="nota">La fecha de nacimiento, el género y el usuario vinculado se usan para la tarjeta de cumpleaños. <button type="button" class="enlace" data-stf-accion="ver-tarjeta">Ver su tarjeta</button></p>` : ""}
       </div>
       <div class="det-seccion">
         <h3>Contacto</h3>
@@ -547,13 +549,21 @@ async function stfEliminarDocumento(docId) {
   await stfCargarExpediente(ex.persona);
 }
 
+// Vista previa de la tarjeta de cumpleaños con lo que está escrito en la ficha (no cuenta como vista)
+function stfVerTarjeta() {
+  const d = Object.fromEntries(new FormData($("stfFicha")).entries());
+  if (!d.nombre?.trim()) { avisar("Escribe el nombre del colaborador.", "error"); return; }
+  if (!d.fecha_nacimiento) { avisar("Falta la fecha de nacimiento.", "error"); return; }
+  Cumple.mostrar({ nombre: d.nombre.trim().split(/\s+/)[0], genero: d.genero || null, mes: Number(d.fecha_nacimiento.slice(5, 7)), tarde: false });
+}
+
 async function stfGuardarPersona() {
   const form = $("stfFicha");
   const d = Object.fromEntries(new FormData(form).entries());
   if (!d.nombre?.trim()) { avisar("Escribe el nombre del colaborador.", "error"); return; }
   const id = Number(form.dataset.id) || null;
   const persona = {
-    nombre: d.nombre.trim(), cedula: d.cedula || null, fecha_nacimiento: d.fecha_nacimiento || null, idiomas: d.idiomas || null,
+    nombre: d.nombre.trim(), cedula: d.cedula || null, fecha_nacimiento: d.fecha_nacimiento || null, genero: d.genero || null, idiomas: d.idiomas || null,
     telefono: d.telefono || null, correo: d.correo || null,
     emergencia_nombre: d.emergencia_nombre || null, emergencia_parentesco: d.emergencia_parentesco || null, emergencia_telefono: d.emergencia_telefono || null,
     departamento: d.departamento || null, nivel_staff: d.nivel_staff || null, puesto: d.puesto || null, empresa: d.empresa || "THT", fecha_ingreso: d.fecha_ingreso || null, fecha_salida: d.fecha_salida || null,
@@ -1342,6 +1352,7 @@ $("staffModal").addEventListener("click", (e) => {
   if (!b) return;
   const accion = b.dataset.stfAccion;
   if (accion === "cerrar-modal") return stfCerrarModal();
+  if (accion === "ver-tarjeta") return stfVerTarjeta();
   if (accion === "guardar-persona") return conBoton(b, stfGuardarPersona);
   if (accion === "activar") return conBoton(b, () => stfCambiarActivo(Number(b.dataset.id)));
   if (accion === "subir-doc") return conBoton(b, stfSubirDocumento);

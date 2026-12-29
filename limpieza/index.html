@@ -17,6 +17,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="../cumpleanos.js?v=1"></script>
 <style>
 :root{
   --bg:#f4f2ee; --panel:#ffffff; --ink:#1d2426; --muted:#6b7378; --line:#e3e0da;
@@ -950,6 +951,7 @@ async function iniciarSesion(){
   $('#u-nombre').textContent = perfil.nombre;
   $('#u-rol').textContent = ROL[perfil.rol];
   $('#login').classList.add('hidden'); $('#app').classList.remove('hidden');
+  if (window.Cumple) Cumple.revisar(sb.schema('public'), 'ama_llaves');   // tarjeta de cumpleaños
 
   try {
     const { data:hs } = await sb.rpc('hora_servidor');
@@ -4264,7 +4266,7 @@ if (!configurado) {
   $('#l-err').textContent = 'Falta configurar los datos de Supabase en el archivo index.html';
 } else {
   sb.auth.getSession().then(({ data }) => { if (data.session) iniciar(); });
-  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT' && S.perfil) { S.perfil = null; mostrarLogin(); } });
+  sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') window.Cumple?.salir(); if (ev === 'SIGNED_OUT' && S.perfil) { S.perfil = null; mostrarLogin(); } });
 }
 // Al volver a la app (desbloquear el celular o regresar de otra app): poner todo al día
 document.addEventListener('visibilitychange', () => {
