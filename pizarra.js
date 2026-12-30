@@ -103,27 +103,29 @@ function pizPintar() {
   const dias = PIZ_DIAS.map((nombre, k) => {
     const f = pizSumar(piz.lunes, k);
     const del = d.ingresos.filter((i) => i.f === f);
-    return { nombre, f, hoy: f === d.hoy, ir: del.filter((i) => i.tipo === "ir").sort(pizOrden),
+    return { nombre, f, hoy: f === d.hoy, faltan: (d.faltan || []).filter((i) => i.f === f), revisar: del.filter((i) => i.al).length + (d.faltan || []).filter((i) => i.f === f).length, ir: del.filter((i) => i.tipo === "ir").sort(pizOrden),
       auto: del.filter((i) => i.tipo === "auto").sort((a, b) => a.casa.localeCompare(b.casa, "es", { numeric: true })) };
   });
   if (!dias.some((x) => x.f === piz.dia)) piz.dia = dias.find((x) => x.hoy)?.f || piz.lunes;
   const foco = dias.find((x) => x.hoy);
   const suma = (fn) => (foco ? [foco] : dias).reduce((s, x) => s + fn(x), 0);
+  const porRevisar = dias.reduce((s, x) => s + x.revisar, 0);
   $("pizCuentas").innerHTML = `
     <span class="piz-cuenta va">${foco ? "Por atender hoy" : "Por atender"}: ${suma((x) => x.ir.filter((i) => !i.ok).length)}</span>
     <span class="piz-cuenta ok">Completados: ${suma((x) => x.ir.filter((i) => i.ok).length)}</span>
-    <span class="piz-cuenta auto">Ingreso autónomo: ${suma((x) => x.auto.length)}</span>`;
+    <span class="piz-cuenta auto">Ingreso autónomo: ${suma((x) => x.auto.length)}</span>${porRevisar ? `
+    <span class="piz-cuenta rev" title="No coinciden con el Reporte de Limpieza">⚠ Por revisar en la semana: ${porRevisar}</span>` : ""}`;
   $("pizRango").textContent = `${fecha(piz.lunes)} – ${fecha(pizSumar(piz.lunes, 6))}`;
   $("pizDias").innerHTML = dias.map((x) => `
-    <button type="button" data-piz-dia="${x.f}" aria-pressed="${x.f === piz.dia}" class="${x.hoy ? "hoy" : ""}">${x.nombre.slice(0, 3)}<b>${pizFecha(x.f).getDate()}</b></button>`).join("");
+    <button type="button" data-piz-dia="${x.f}" aria-pressed="${x.f === piz.dia}" class="${x.hoy ? "hoy" : ""}">${x.nombre.slice(0, 3)}<b>${pizFecha(x.f).getDate()}</b>${x.revisar ? `<i title="Por revisar">⚠</i>` : ""}</button>`).join("");
   $("pizContenido").style.setProperty("--piz-cols", dias.map((x) => (x.hoy ? "minmax(0,1.6fr)" : "minmax(0,1fr)")).join(" "));
   $("pizContenido").innerHTML = dias.map((x) => `
     <section class="piz-dia${x.hoy ? " hoy" : ""}${x.f === piz.dia ? " elegido" : ""}" aria-label="${x.nombre} ${pizFecha(x.f).getDate()}">
       <h2>${x.hoy ? "Hoy, " + x.nombre.toLowerCase() : x.nombre} ${pizFecha(x.f).getDate()}</h2>
       <div class="piz-lista">
-        ${x.ir.map(pizTarjeta).join("")}
+        ${x.faltan.map(pizFalta).join("")}${x.ir.map(pizTarjeta).join("")}
         ${x.auto.length ? `<p class="piz-sep">Ingreso autónomo</p>${x.auto.map(pizLinea).join("")}` : ""}
-        ${x.ir.length || x.auto.length ? "" : `<p class="piz-vacio">Sin ingresos</p>`}
+        ${x.ir.length || x.auto.length || x.faltan.length ? "" : `<p class="piz-vacio">Sin ingresos</p>`}
       </div>
     </section>`).join("");
   $("pizNotas").innerHTML = `<div class="piz-notas-lista"><strong>Notas:</strong> ${d.notas.length ? d.notas.map((n) => `
@@ -146,15 +148,11 @@ function pizCaber() {
 }
 window.addEventListener("resize", () => { clearTimeout(piz.medir); piz.medir = setTimeout(pizCaber, 120); });
 
-function pizAvisos(i) {
-  const a = [];
-  if (i.hv && !i.en_limp) a.push("Revisar: ya no está como ingreso en Limpieza");
-  else if (i.hv) {
-    if (i.hp !== undefined && i.hp !== null && i.hp !== i.p) a.push(`Limpieza indica ${i.hp} personas`);
-    if (i.hn !== undefined && i.hn !== null && i.hn !== i.n) a.push(`Limpieza indica ${i.hn} noches`);
-  }
-  return a.map((t) => `<span class="piz-dif">${t}</span>`).join("");
-}
+// Diferencias con el Reporte de Limpieza (las calcula la base; se quitan solas al corregir en cualquiera de los dos)
+const pizAvisos = (i) => (i.al?.t || []).map((t) => `<span class="piz-dif">⚠ ${escapar(t)}</span>`).join("");
+const pizUsar = (i) => i.al && (i.al.p !== undefined || i.al.n !== undefined)
+  ? `<button type="button" class="btn piz-ancho" data-piz="usar" data-id="${i.id}">Usar ${pizPN({ p: i.al.p ?? i.p, n: i.al.n ?? i.n })} de Limpieza</button>` : "";
+const pizFalta = (x) => `<button type="button" class="piz-dif piz-falta" data-piz="traer" data-casa="${x.casa_id}" data-f="${x.f}">⚠ Limpieza: entra ${escapar(x.casa)} ${pizPN(x)} y no está aquí. <u>Agregar</u></button>`;
 
 function pizTarjeta(i) {
   const clase = i.ok ? "ok" : i.modo === "pendiente" ? "falta" : "va";
@@ -170,7 +168,7 @@ function pizTarjeta(i) {
       ${abierta ? `<div class="piz-mas">
         ${i.ok ? `<p>Completado por ${escapar(i.ok_por || "")}. Hora prevista: ${pizHoraTexto(i).toLowerCase()}.</p>` : ""}
         ${i.nota ? `<p>${escapar(i.nota)}</p>` : ""}
-        <div class="piz-botones">
+        <div class="piz-botones">${pizUsar(i)}
           <button type="button" class="btn ${i.ok ? "" : "primario"} piz-ancho" data-piz="completar" data-id="${i.id}">${i.ok ? "↩ Deshacer" : "✓ Completar"}</button>
           <button type="button" class="btn" data-piz="editar" data-id="${i.id}">Editar</button>
           ${i.mapa ? `<a class="btn piz-mapa" href="${escapar(i.mapa)}" target="_blank" rel="noopener">Ubicación</a>` : ""}
@@ -190,7 +188,7 @@ function pizLinea(i) {
       ${pizAvisos(i)}
       ${abierta ? `<div class="piz-mas">
         <input type="text" maxlength="60" data-piz-nota="${i.id}" value="${escapar(i.nota || "")}" placeholder="Nota corta (opcional)" aria-label="Nota de ${escapar(i.casa)}">
-        <div class="piz-botones">
+        <div class="piz-botones">${pizUsar(i)}
           <button type="button" class="btn primario piz-ancho" data-piz="guardar-nota" data-id="${i.id}">Guardar nota</button>
           <button type="button" class="btn" data-piz="editar" data-id="${i.id}">Editar</button>
         </div></div>` : ""}
@@ -222,6 +220,8 @@ $("vistaPizarra").addEventListener("click", async (e) => {
     case "guardar-nota": return pizGuardarNota(b, id);
     case "editar": return pizFormulario(i);
     case "nuevo": return pizFormulario(null);
+    case "usar": return pizHacer(b, () => db.rpc("ing_guardar", { p: { id, ...(i.al.p !== undefined && { personas: i.al.p }), ...(i.al.n !== undefined && { noches: i.al.n }) } }), `${i.casa}: corregido con los datos de Limpieza.`);
+    case "traer": return pizFormulario(null, { ...piz.datos.faltan.find((x) => x.casa_id === Number(b.dataset.casa) && x.f === b.dataset.f), modo: "pendiente" });
     case "casas": return pizCasas();
     case "nota": {
       const t = prompt("Nota para el equipo (se ve también en la pantalla de la oficina):")?.trim();
@@ -255,9 +255,9 @@ async function pizCargarCasas() {
 }
 const pizCerrar = () => { $("pizModal").hidden = true; $("pizModal").innerHTML = ""; piz.form = null; };
 
-async function pizFormulario(i) {
+async function pizFormulario(i, previo) {
   if (!(await pizCargarCasas())) return;
-  piz.form = i ? { ...i } : { f: piz.dia >= piz.lunes ? (piz.datos.hoy >= piz.lunes && piz.datos.hoy <= pizSumar(piz.lunes, 6) ? piz.datos.hoy : piz.dia) : piz.lunes, modo: "pendiente", tipo: null };
+  piz.form = i ? { ...i } : previo || { f: piz.dia >= piz.lunes ? (piz.datos.hoy >= piz.lunes && piz.datos.hoy <= pizSumar(piz.lunes, 6) ? piz.datos.hoy : piz.dia) : piz.lunes, modo: "pendiente", tipo: null };
   const x = piz.form;
   const casas = piz.casas.filter((c) => c.activa || c.id === x.casa_id);
   const opc = (t) => casas.filter((c) => c.tipo === t).sort((a, b) => a.nombre.localeCompare(b.nombre, "es", { numeric: true }))
@@ -272,7 +272,7 @@ async function pizFormulario(i) {
           <label>Entra <input name="fecha" type="date" value="${x.f}" required></label>
           <label><span>Sale <span id="pizNoches" class="nota"></span></span> <input name="sale" type="date" value="${x.n ? pizSumar(x.f, x.n) : ""}"></label>
         </div>
-        <label class="check-linea piz-limp" id="pizLimpCaja" hidden><input name="limpieza" type="checkbox"> <span>Corregir también en Limpieza <span id="pizLimpTexto" class="nota"></span></span></label>
+        ${x.al ? `<div class="piz-limp">${x.al.t.map((t) => `<div>⚠ ${escapar(t)}</div>`).join("")}<div class="nota">Verifica cuál es el correcto y corrige aquí o en Limpieza. La pizarra no cambia Limpieza.</div></div>` : ""}
       </fieldset>
       <div class="piz-dos">
         <label>Huésped <input name="huesped" type="text" maxlength="80" value="${escapar(x.huesped || "")}" autocomplete="off"></label>
@@ -312,14 +312,6 @@ function pizAjustar(f) {
   $("pizHoras").hidden = modo === "pendiente";
   $("pizHasta").hidden = modo !== "rango";
   $("pizEtqHora").textContent = modo === "rango" ? "Desde" : "Hora";
-  // Corregir en Limpieza: solo si viene de ahí, sigue abierta y cambió personas o noches
-  const x = piz.form;
-  const p = f.personas.value === "" ? null : Number(f.personas.value);
-  const difiere = x?.limp_editable && f.fecha.value === x.f && Number(f.casa_id.value) === x.casa_id
-    && ((p !== null && p !== (x.hp ?? null)) || (n !== null && n > 0 && n !== (x.hn ?? null)));
-  $("pizLimpCaja").hidden = !difiere;
-  if (difiere) $("pizLimpTexto").textContent = `(ahora dice ${x.hp ?? "—"} personas, ${x.hn ?? "—"} noches)`;
-  else f.limpieza.checked = false;
 }
 $("pizModal").addEventListener("input", (e) => { const f = e.target.closest("form.piz-ventana"); if (f?.casa_id) pizAjustar(f); });
 $("pizModal").addEventListener("change", (e) => {
@@ -362,7 +354,6 @@ $("pizModal").addEventListener("submit", async (e) => {
     p = { id: x.id };
     Object.keys(antes).forEach((k) => { if (todo[k] !== antes[k]) p[k] = todo[k]; });
     if (todo.hora_modo !== x.modo || (todo.hora || "") !== (x.h || "") || (todo.hora_fin || "") !== (x.h2 || "")) Object.assign(p, { hora_modo: todo.hora_modo, hora: todo.hora, hora_fin: todo.hora_fin });
-    if (f.limpieza.checked) p.limpieza = true;
     if (Object.keys(p).length === 1) return pizCerrar();
   }
   await conBoton(f.querySelector('[type="submit"]'), async () => {

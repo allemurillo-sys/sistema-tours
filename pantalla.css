@@ -45,7 +45,7 @@ body.quieto { cursor: none; }
 .caso .pn { display: flex; gap: calc(6 * var(--u)); flex: none; }
 .caso .pn b { background: #E6EDF7; color: #1D3A5F; border-radius: 999px; padding: 0 calc(11 * var(--u)); font-size: calc(22 * var(--m)); }
 .caso .det { font-size: calc(21 * var(--m)); line-height: 1.2; }
-.cobro { color: #17784C; } .ahora { color: #0B5FA0; }
+.cobro { color: #17784C; } .rev { background: #7A2E0B; color: #fff; border-radius: .25em; padding: 0 .3em; } .ahora { color: #0B5FA0; }
 .caso.falta { background: #FDEDEA; } .caso.falta .hora { background: #C53A2B; color: #fff; }
 .caso.va { background: #FFF7DF; } .caso.va .hora { background: #FFC83D; color: #3A2A00; }
 .caso.ok { background: #E3F5EA; } .caso.ok .hora { background: #17784C; color: #fff; }

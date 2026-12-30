@@ -97,11 +97,11 @@
     const deHoy = (i) => `
       <div class="caso ${clase(i)}${marca(i)}"><div class="hora">${i.ok ? "✓ " + hora(horaCR(i.ok)) : horaTexto(i)}</div>
         <div class="cuerpo"><div class="fila"><span class="casa corta">${esc(i.casa)}</span><span class="pn"><b>${i.p ?? "—"}P</b><b>${i.n ?? "—"}N</b></span></div>
-        <div class="det corta">${esc(i.huesped || "Falta huésped")}${i.cobro ? ' <b class="cobro">$$</b>' : ""}${cambio.has(i.id) ? ' <b class="ahora">Cambió ahora</b>' : ""}${i.nota ? ` · ${esc(i.nota)}` : ""}</div></div></div>`;
+        <div class="det corta">${i.rev ? '<b class="rev">⚠ Revisar</b> ' : ""}${esc(i.huesped || "Falta huésped")}${i.cobro ? ' <b class="cobro">$$</b>' : ""}${cambio.has(i.id) ? ' <b class="ahora">Cambió ahora</b>' : ""}${i.nota ? ` · ${esc(i.nota)}` : ""}</div></div></div>`;
     const otro = (i) => i.ok
-      ? `<div class="mini ok${marca(i)}"><strong class="corta">✓ ${corto(i)}</strong>${pn(i)}</div>`
-      : `<div class="futuro ${clase(i)}${marca(i)}"><div class="hora corta">${horaTexto(i)}</div><div class="cuerpo"><strong class="corta">${corto(i)}</strong><div class="corta">${esc(i.huesped || "Falta huésped")}</div>${pn(i)}</div></div>`;
-    const auto = (i, esHoy) => `<div class="auto${marca(i)}"><span class="fl">➜</span><span class="corta"><strong>${esc(i.casa)}</strong>${esHoy ? ` ${esc(i.huesped || "")}${i.cobro ? ' <b class="cobro">$$</b>' : ""}${i.nota ? ` <span class="nota">· ${esc(i.nota)}</span>` : ""}` : ""}</span><span>${pn(i)}</span></div>`;
+      ? `<div class="mini ok${marca(i)}"><strong class="corta">✓ ${corto(i)}</strong>${pn(i)}${i.rev ? ' <b class="rev">⚠</b>' : ""}</div>`
+      : `<div class="futuro ${clase(i)}${marca(i)}"><div class="hora corta">${horaTexto(i)}</div><div class="cuerpo"><strong class="corta">${corto(i)}</strong><div class="corta">${esc(i.huesped || "Falta huésped")}</div>${pn(i)}${i.rev ? ' <b class="rev">⚠</b>' : ""}</div></div>`;
+    const auto = (i, esHoy) => `<div class="auto${marca(i)}"><span class="fl">➜</span><span class="corta"><strong>${esc(i.casa)}</strong>${esHoy ? ` ${esc(i.huesped || "")}${i.cobro ? ' <b class="cobro">$$</b>' : ""}${i.nota ? ` <span class="nota">· ${esc(i.nota)}</span>` : ""}` : ""}</span><span>${i.rev ? '<b class="rev">⚠</b> ' : ""}${pn(i)}</span></div>`;
 
     $("semana").innerHTML = dias.map((x) => {
       const esHoy = x === h, n = Number(x.f.slice(8));

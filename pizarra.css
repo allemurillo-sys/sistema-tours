@@ -43,7 +43,9 @@
 .piz-auto .piz-abrir { padding: .2em .42em; font-size: .88em; }
 .piz-flecha { color: #0B6FA4; font-weight: 700; }
 .piz-nota-auto { display: block; padding-left: 19px; font-size: .82em; line-height: 1.25; color: #0B4668; }
-.piz-dif { display: block; margin: 0 7px 5px; font-size: .8em; font-weight: 700; color: #8A3B12; line-height: 1.25; }
+.piz-dif { display: block; margin: 0 5px 4px; padding: 1px 6px; border-radius: 5px; font-size: .8em; font-weight: 700; background: #7A2E0B; color: #fff; line-height: 1.3; }
+.piz-falta { width: auto; border: 0; margin: 0; padding: 5px 8px; text-align: left; font-family: inherit; cursor: pointer; }
+.piz-cuenta.rev { background: #7A2E0B; color: #fff; }
 .piz-mas { padding: 0 7px 7px; font-size: .9em; }
 .piz-mas p { margin: 0 0 5px; overflow-wrap: anywhere; }
 .piz-mas input { padding: 7px 9px; margin-bottom: 5px; font-size: .92em; }
@@ -72,7 +74,7 @@
 .piz-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
 .piz-ventana label { font-size: .95rem; }
 .piz-ventana .check-linea { margin: 0; }
-.piz-limp { background: #FFF4D6; color: #6B4E00; border-radius: 8px; padding: 8px 12px; margin-top: 12px !important; }
+.piz-limp { font-weight: 600; background: #FFF4D6; color: #6B4E00; border-radius: 8px; padding: 8px 12px; margin-top: 12px !important; }
 .piz-limp .nota { color: inherit; }
 .piz-etq { margin: 0 0 6px; font-weight: 500; font-size: .95rem; }
 .piz-modos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
@@ -115,6 +117,7 @@
   .piz-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); background: #fff; border-radius: 10px; overflow: hidden; margin-bottom: 8px; }
   .piz-dias button { font: inherit; border: 0; background: transparent; color: #16324A; padding: 5px 0; min-height: 50px; font-size: .84rem; line-height: 1.2; cursor: pointer; }
   .piz-dias b { display: block; font-size: 1.1rem; }
+  .piz-dias button { position: relative; } .piz-dias i { position: absolute; top: 2px; right: 4px; font-style: normal; color: #7A2E0B; }
   .piz-dias .hoy { box-shadow: inset 0 -3px 0 #0E4A6B; }
   .piz-dias [aria-pressed="true"] { background: #FFC83D; color: #3A2A00; }
   .piz-dia { display: none; box-shadow: none !important; background: transparent !important; }
