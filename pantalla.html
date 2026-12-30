@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Pizarra de ingresos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Karla:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="pantalla.css?v=1">
+</head>
+<body>
+  <!-- Pantalla sin autorizar: muestra el código -->
+  <main id="espera" class="espera" hidden>
+    <div class="marca">The House of Tours<br>Home Vacations CR</div>
+    <div class="espera-cuerpo">
+      <div>
+        <h1>Esta pantalla aún no está autorizada</h1>
+        <div id="codigo" class="codigo" aria-live="polite">··· ···</div>
+        <p id="codigoNota">El código cambia cada 10 minutos.</p>
+      </div>
+      <ol>
+        <li>Un administrador entra a THOT desde su computadora o celular.</li>
+        <li>Abre Administración › Configuración › Pantallas.</li>
+        <li>Escribe este código y toca Autorizar.</li>
+      </ol>
+    </div>
+    <p>La pizarra aparecerá aquí sola, sin usuario ni clave.</p>
+  </main>
+
+  <!-- Pizarra -->
+  <main id="pizarra" class="pizarra" hidden>
+    <header>
+      <h1>Pizarra de ingresos</h1>
+      <div id="cuentas" class="cuentas"></div>
+      <strong id="reloj" class="reloj"></strong>
+    </header>
+    <div id="semana" class="semana"></div>
+    <div id="notas" class="notas" hidden></div>
+    <footer>
+      <span id="cambio" class="cambio-texto"></span>
+      <span class="leyenda"><i class="falta"></i>Falta la hora <i class="va"></i>Hay que ir <i class="ok"></i>Completado <i class="auto"></i>Ingreso autónomo</span>
+      <strong id="conexion" class="conexion"></strong>
+    </footer>
+  </main>
+  <script src="config.js?v=16"></script>
+  <script src="pantalla.js?v=1"></script>
+</body>
+</html>

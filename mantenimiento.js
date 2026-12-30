@@ -26,7 +26,7 @@ const TIPOS_PERMISO = { permiso: "Qué puede hacer", destino: "A quién puede di
 
 const esAdmin = () => app.yo?.rol === "administrador";
 const pestanaPermitida = (p) =>
-  p === "cuenta" || p === "propiedades" || ((p === "usuarios" || p === "autorizaciones" || p === "empresa" || p === "correo") && esAdmin()) || (p === "reportes" && puede("ver_reportes"));
+  p === "cuenta" || p === "propiedades" || ((p === "usuarios" || p === "autorizaciones" || p === "empresa" || p === "correo" || p === "pantallas") && esAdmin()) || (p === "reportes" && puede("ver_reportes"));
 
 document.addEventListener("vista-abierta", (e) => { if (e.detail === "mantenimiento") abrirMantenimiento(); });
 document.addEventListener("datos-actualizados", () => { if (!$("vistaMantenimiento").hidden) abrirMantenimiento(); });
@@ -49,6 +49,7 @@ async function abrirMantenimiento() {
   if (mant.pestana === "usuarios" || mant.pestana === "autorizaciones") await Promise.all([cargarUsuarios(), cargarPermisos()]);
   if (mant.pestana === "empresa") await cargarEmpresa();
   if (mant.pestana === "correo") mant.correo = await correoEstado(true);
+  if (mant.pestana === "pantallas") await cargarPantallas();   // pizarra.js
   pintarMantenimiento();
 }
 
@@ -61,6 +62,7 @@ function pintarMantenimiento() {
     empresa: htmlEmpresa,
     correo: htmlCorreoConfig,
     propiedades: () => htmlPropiedades(puede("editar_catalogo")),
+    pantallas: () => htmlPantallas(),
     reportes: htmlReportes
   }[mant.pestana]();
   $("mantContenido").innerHTML = html;
