@@ -91,7 +91,7 @@
     const h = dias.find((x) => x.f === d.hoy);
     const listos = h.ir.filter((i) => i.ok).length;
     $("cuentas").innerHTML = `<span class="va">${h.ir.length - listos} por atender</span><span class="ok">${listos} ${listos === 1 ? "completado" : "completados"}</span><span class="auto">${h.auto.length} ${h.auto.length === 1 ? "autónomo" : "autónomos"}</span>`;
-    $("semana").style.gridTemplateColumns = dias.map((x) => (x === h ? "minmax(0,3fr)" : "minmax(0,1fr)")).join(" ");
+    $("semana").style.setProperty("--cols", dias.map((x) => (x === h ? "minmax(0,3fr)" : "minmax(0,1fr)")).join(" "));
 
     const clase = (i) => (i.ok ? "ok" : i.modo === "pendiente" ? "falta" : "va");
     const deHoy = (i) => `
@@ -113,15 +113,41 @@
     ajustar();
   }
 
-  // Si un día tiene muchos ingresos, su letra se reduce lo necesario para que ninguno quede fuera
+  // Si algo no cabe (muchos ingresos, notas largas o una pantalla pequeña), la letra se reduce
+  // lo necesario para que nada quede fuera ni cortado
   function ajustar() {
+    if ($("pizarra").hidden) return;
+    const n = $("notas");
+    let k = 1;
+    n.style.setProperty("--k", k);
+    while (n.offsetHeight > innerHeight * 0.12 && k > 0.5) { k -= 0.05; n.style.setProperty("--k", k.toFixed(2)); }
     document.querySelectorAll(".dia").forEach((x) => {
       const l = x.querySelector(".lista");
+      const casas = [...x.querySelectorAll(".casa, .auto strong, .mini strong, .futuro strong")].map((c) => c.closest(".corta") || c);
+      const alto = () => l.scrollHeight > l.clientHeight + 1;
+      const ancho = () => casas.some((c) => c.scrollWidth > c.clientWidth + 1);
       let k = 1;
       x.style.setProperty("--k", k);
-      while (l.scrollHeight > l.clientHeight + 1 && k > 0.45) { k -= 0.03; x.style.setProperty("--k", k.toFixed(2)); }
+      while ((alto() || (k > 0.7 && ancho())) && k > 0.3) { k -= 0.02; x.style.setProperty("--k", k.toFixed(2)); }
     });
   }
+
+  // Televisores que recortan los bordes: teclas + y - agregan o quitan margen (se recuerda en este equipo)
+  let borde = 0, avisoAjuste;
+  try { borde = Number(localStorage.getItem("thotPantallaBorde")) || 0; } catch { /* sin almacenamiento */ }
+  const ponerBorde = () => { document.documentElement.style.setProperty("--borde", borde); ajustar(); };
+  ponerBorde();
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || !["+", "-"].includes(e.key)) return;
+    borde = Math.min(8, Math.max(0, borde + (e.key === "+" ? 0.5 : -0.5)));
+    try { localStorage.setItem("thotPantallaBorde", borde); } catch { /* sin almacenamiento */ }
+    ponerBorde();
+    document.querySelector(".ajuste")?.remove();
+    const d = document.createElement("div");
+    d.className = "ajuste"; d.textContent = `Margen de los bordes: ${String(borde).replace(".", ",")} %`;
+    document.body.appendChild(d);
+    clearTimeout(avisoAjuste); avisoAjuste = setTimeout(() => d.remove(), 2000);
+  });
   addEventListener("resize", ajustar);
   document.fonts?.ready.then(ajustar);
 

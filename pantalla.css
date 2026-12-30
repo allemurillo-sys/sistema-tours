@@ -1,14 +1,15 @@
 /* Pantalla de la oficina: pizarra de ingresos sin usuario.
-   Todo se mide en --u (1 px de una pantalla de 1920 × 1080), así se ve igual en cualquier televisor o monitor.
+   Todo se mide en --u (1 px de una pantalla de 1920 × 1080), así se adapta a cualquier televisor o monitor.
+   --borde: margen para televisores que recortan los bordes (teclas + y -; se recuerda en el equipo).
    --k achica una columna cuando hay demasiados ingresos (lo calcula pantalla.js). */
-:root { --u: min(calc(100vw / 1920), calc(100vh / 1080)); --titulos: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif; }
+:root { --borde: 0; --an: calc(100vw - 2vw * var(--borde)); --al: calc(100vh - 2vh * var(--borde)); --u: min(calc(var(--an) / 1920), calc(var(--al) / 1080)); --titulos: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { font-family: Karla, "Segoe UI", system-ui, sans-serif; background: #DCE9F5; color: #16324A; }
+body { padding: calc(1vh * var(--borde)) calc(1vw * var(--borde)); font-family: Karla, "Segoe UI", system-ui, sans-serif; background: #DCE9F5; color: #16324A; }
 body.quieto { cursor: none; }
 
-.espera { height: 100vh; background: #23343D; color: #fff; padding: calc(84 * var(--u)) calc(108 * var(--u)); display: flex; flex-direction: column; justify-content: space-between; font-size: calc(33 * var(--u)); }
+.espera { height: var(--al); background: #23343D; color: #fff; padding: calc(84 * var(--u)) calc(108 * var(--u)); display: flex; flex-direction: column; justify-content: space-between; font-size: calc(33 * var(--u)); }
 .espera p { margin: 0; }
 .espera .marca { font: 700 calc(36 * var(--u))/1.2 var(--titulos); }
 .espera-cuerpo { display: grid; grid-template-columns: 1.2fr 1fr; gap: calc(96 * var(--u)); align-items: center; }
@@ -16,7 +17,7 @@ body.quieto { cursor: none; }
 .codigo { background: #fff; color: #1F4F38; border-radius: calc(24 * var(--u)); padding: calc(36 * var(--u)); font-size: calc(138 * var(--u)); font-weight: 700; line-height: 1; letter-spacing: calc(9 * var(--u)); text-align: center; white-space: nowrap; margin-bottom: calc(24 * var(--u)); }
 .espera ol { margin: 0; padding-left: calc(48 * var(--u)); font-size: calc(39 * var(--u)); line-height: 1.4; display: flex; flex-direction: column; gap: calc(27 * var(--u)); }
 
-.pizarra { height: 100vh; display: flex; flex-direction: column; font-size: calc(20 * var(--u)); line-height: 1.25; }
+.pizarra { height: var(--al); display: flex; flex-direction: column; font-size: calc(20 * var(--u)); line-height: 1.25; }
 .pizarra header { background: #0E4A6B; color: #fff; padding: calc(12 * var(--u)) calc(28 * var(--u)); display: flex; justify-content: space-between; align-items: center; }
 .pizarra h1 { margin: 0; font: 700 calc(38 * var(--u))/1.2 var(--titulos); }
 .reloj { font: 700 calc(40 * var(--u))/1.2 var(--titulos); }
@@ -24,7 +25,7 @@ body.quieto { cursor: none; }
 .cuentas span { border-radius: 999px; padding: calc(6 * var(--u)) calc(20 * var(--u)); }
 .cuentas .va { background: #FFC83D; color: #3A2A00; } .cuentas .ok { background: #17784C; } .cuentas .auto { background: #BFE3F7; color: #0B4668; }
 
-.semana { flex: 1; min-height: 0; margin: calc(14 * var(--u)) calc(18 * var(--u)) 0; display: grid; gap: calc(10 * var(--u)); }
+.semana { grid-template-columns: var(--cols); flex: 1; min-height: 0; margin: calc(14 * var(--u)) calc(18 * var(--u)) 0; display: grid; gap: calc(10 * var(--u)); }
 .dia { --k: 1; --m: calc(var(--u) * var(--k)); background: #F4F8FC; border-radius: calc(14 * var(--u)); overflow: hidden; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .dia h2 { margin: 0; flex: none; background: #A9C6DE; text-align: center; padding: calc(9 * var(--u)); font: 700 calc(24 * var(--u))/1.25 Karla, sans-serif; }
 .dia.hoy { background: #fff; box-shadow: 0 0 0 calc(4 * var(--u)) #0E4A6B; }
@@ -39,6 +40,7 @@ body.quieto { cursor: none; }
 .caso .hora { width: calc(200 * var(--u)); flex: none; display: flex; align-items: center; justify-content: center; text-align: center; padding: calc(2 * var(--m)) calc(8 * var(--u)); font-size: calc(26 * var(--m)); font-weight: 700; line-height: 1.1; }
 .caso .cuerpo { flex: 1; min-width: 0; padding: calc(4 * var(--m)) calc(16 * var(--u)) calc(6 * var(--m)); }
 .fila { display: flex; justify-content: space-between; align-items: center; gap: calc(10 * var(--u)); }
+.dia.hoy .det, .dia.hoy .auto .corta { white-space: normal; overflow-wrap: anywhere; }   /* hoy nada se corta con "…" */
 .caso .casa { font: 700 calc(28 * var(--m))/1.15 var(--titulos); }
 .caso .pn { display: flex; gap: calc(6 * var(--u)); flex: none; }
 .caso .pn b { background: #E6EDF7; color: #1D3A5F; border-radius: 999px; padding: 0 calc(11 * var(--u)); font-size: calc(22 * var(--m)); }
@@ -64,10 +66,22 @@ body.quieto { cursor: none; }
 @keyframes cambio { 0%, 90% { box-shadow: 0 0 0 calc(5 * var(--u)) #1E88D2; } 100% { box-shadow: 0 0 0 calc(5 * var(--u)) transparent; } }
 @media (prefers-reduced-motion: reduce) { .cambio { animation: none; box-shadow: 0 0 0 calc(5 * var(--u)) #1E88D2; } }
 
-.notas { margin: calc(12 * var(--u)) calc(18 * var(--u)) 0; background: #fff; border-radius: calc(12 * var(--u)); padding: calc(6 * var(--u)) calc(18 * var(--u)); font-size: calc(22 * var(--u)); max-height: calc(68 * var(--u)); overflow: hidden; }
+.notas { --k: 1; flex: none; margin: calc(12 * var(--u)) calc(18 * var(--u)) 0; background: #fff; border-radius: calc(12 * var(--u)); padding: calc(6 * var(--u)) calc(18 * var(--u)); font-size: calc(22 * var(--u) * var(--k)); overflow-wrap: anywhere; }
 .pizarra footer { padding: calc(12 * var(--u)) calc(24 * var(--u)) calc(14 * var(--u)); display: flex; justify-content: space-between; align-items: center; gap: calc(24 * var(--u)); font-size: calc(21 * var(--u)); }
 .cambio-texto { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cambio-texto b { color: #0B5FA0; }
 .leyenda { white-space: nowrap; } .leyenda i { display: inline-block; width: calc(22 * var(--u)); height: calc(22 * var(--u)); border-radius: calc(6 * var(--u)); margin: 0 calc(7 * var(--u)) 0 calc(18 * var(--u)); vertical-align: calc(-4 * var(--u)); padding: 0; }
 .leyenda .falta { background: #C53A2B; } .leyenda .va { background: #FFC83D; } .leyenda .ok { background: #17784C; } .leyenda .auto { background: #7CC4EA; }
 .conexion { flex: none; color: #126340; white-space: nowrap; }
 .sin-conexion .conexion { flex: none; background: #C53A2B; color: #fff; border-radius: 999px; padding: calc(4 * var(--u)) calc(18 * var(--u)); }
+
+.ajuste { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #0E4A6B; color: #fff; border-radius: 14px; padding: 14px 24px; font-size: calc(34 * var(--u)); font-weight: 700; text-align: center; }
+
+/* Monitor vertical o casi cuadrado: hoy arriba a todo lo ancho y los demás días debajo */
+@media (max-aspect-ratio: 13/10) {
+  :root { --u: min(calc(var(--an) / 1300), calc(var(--al) / 1500)); }
+  .semana { grid-template-columns: repeat(6, minmax(0, 1fr)); grid-template-rows: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .dia.hoy { grid-column: 1 / -1; order: -1; }
+  .leyenda i { margin-left: calc(12 * var(--u)); }
+  .espera { padding: calc(60 * var(--u)); }
+  .espera-cuerpo { grid-template-columns: 1fr; gap: calc(60 * var(--u)); }
+}

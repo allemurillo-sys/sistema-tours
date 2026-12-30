@@ -84,6 +84,11 @@
   .col-vacia, .col-nota { padding: 4px 14px 14px; font-size: .85rem; }
 }
 
+/* Ventanas angostas (901 a 1180 px): el menú usa dos filas en lugar de salirse de la pantalla */
+@media screen and (min-width: 901px) and (max-width: 1180px) {
+  .barra-panel .menu { flex-wrap: wrap; row-gap: 2px; }
+}
+
 /* ---------- 6. Detalle de una reserva en dos columnas (pantallas anchas) ---------- */
 @media screen and (min-width: 1200px) {
   .detalle-fondo.det-ancho .detalle { width: min(1440px, 94vw); }

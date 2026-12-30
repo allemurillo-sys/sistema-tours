@@ -130,7 +130,21 @@ function pizPintar() {
       <span class="piz-nota">${escapar(n.texto)} <button type="button" data-piz="quitar-nota" data-id="${n.id}" aria-label="Quitar nota">×</button></span>`).join("") : `<span class="nota">No hay notas.</span>`}</div>
     <button type="button" class="btn" data-piz="nota">+ Nota</button>`;
   piz.cambiados = new Set();
+  pizCaber();
 }
+
+// En pantallas de computadora la letra se reduce un poco (hasta 78 %) si así cabe la semana completa
+// sin bajar. Si ni así cabe, la página se desplaza hacia abajo: nunca se corta nada.
+function pizCaber() {
+  const c = $("pizContenido");
+  c.style.removeProperty("--k");
+  if ($("vistaPizarra").hidden || innerWidth <= 1200) return;
+  const sobra = () => document.documentElement.scrollHeight > innerHeight + 1;
+  let k = 1;
+  while (sobra() && k > 0.78) { k -= 0.02; c.style.setProperty("--k", k.toFixed(2)); }
+  if (sobra()) c.style.setProperty("--k", "0.9");
+}
+window.addEventListener("resize", () => { clearTimeout(piz.medir); piz.medir = setTimeout(pizCaber, 120); });
 
 function pizAvisos(i) {
   const a = [];
