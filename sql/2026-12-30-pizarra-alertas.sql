@@ -151,7 +151,7 @@ returns jsonb language sql stable security definer set search_path to 'public' a
         'p', i.personas, 'n', i.noches, 'modo', i.hora_modo, 'h', to_char(i.hora, 'HH24:MI'), 'h2', to_char(i.hora_fin, 'HH24:MI'),
         'cobro', nullif(i.cobro, false), 'nota', i.nota, 'ok', i.completado_en)
         || case when p_interno then jsonb_build_object('casa_id', i.casa_id, 'ok_por', (select nombre from perfiles where id = i.completado_por),
-             'hv', i.hv_fecha is not null, 'al', ing_alerta(i),
+             'hv', i.hv_fecha is not null, 'en_limp', true, 'al', ing_alerta(i),
              'mapa', (select nullif(u.enlace, '') from propiedades_ubicacion u where u.propiedad_id = c.propiedad_id)) else jsonb_strip_nulls(jsonb_build_object('rev', case when ing_alerta(i) is not null then true end)) end)
         order by i.fecha, i.id)
       from ingresos i join ing_casas c on c.id = i.casa_id
